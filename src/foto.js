@@ -117,7 +117,6 @@ export function escenaFoto(casa, muebles, itemDe, { plano: enPlano, luces, giro 
     const n = new THREE.Mesh(g, Array.isArray(o.material) ? ds.map((d) => d.m) : ds[0].m); n.matrixAutoUpdate = false; n.matrix.copy(o.matrixWorld); n.castShadow = !ds.some((d) => d.vidrio); n.receiveShadow = true; e.add(n);
   });
   mete(casa.raiz); mete(muebles); if (luces) e.add(luces);
-  if (luces && !enPlano) { const g = new THREE.CircleGeometry(.05, 20).rotateX(Math.PI / 2), m = new THREE.MeshPhysicalMaterial({ color: '#000', emissive: '#ffe2bd', emissiveIntensity: 30 }); usa.push(g); mats.set('focos', { m }); for (const l of luces.children) if (l.isSpotLight) { const o = new THREE.Mesh(g, m); o.position.copy(l.position); o.position.y += .024; e.add(o); } }
   e.updateMatrixWorld(true);
   e.userData.libera = () => { usa.forEach((g) => g.dispose()); mats.forEach((d) => d.m.dispose()); normales.forEach((t) => t.dispose()); };
   return e;

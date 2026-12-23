@@ -220,13 +220,13 @@ PARTES.push(async ({ abre, foto, guardado, doc, url }) => {
   paso('arco entre la habitación y el vestidor, y techos más altos');
 });
 PARTES.push(async ({ abre, foto, guardado }) => {
-  // de día y de noche: luces del techo, lámparas puestas, y se queda como estaba al volver a abrir
+  // de día y de noche: solo alumbran las lámparas puestas, y se queda como estaba al volver a abrir
   const p = await abre(), brillo = async () => { await p.waitForTimeout(700); const b = (await p.screenshot({ clip: { x: 500, y: 250, width: 600, height: 350 } })).toString('base64'); return p.evaluate(async (b) => { const i = new Image(); i.src = 'data:image/png;base64,' + b; await i.decode(); const c = document.createElement('canvas'); c.width = 60; c.height = 35; const x = c.getContext('2d'); x.drawImage(i, 0, 0, 60, 35); return x.getImageData(0, 0, 60, 35).data.reduce((s, v) => s + v, 0) / 8400; }, b); };
-  await p.selectOption('#habitacion', 'salon'); await p.waitForTimeout(4500); assert.equal(await p.isHidden('#focos'), true); const dia = await brillo(); await p.click('#deNoche'); const noche = await brillo(); await foto(p, 'noche'); await p.click('#focos'); const oscuro = await brillo();
+  await p.selectOption('#habitacion', 'salon'); await p.waitForTimeout(4500); const dia = await brillo(); await p.click('#deNoche'); assert.match(await p.textContent('#aviso'), /solo alumbran tus lámparas/); const oscuro = await brillo(); await foto(p, 'noche');
   await p.click('#grupos button:text-is("Decoración")'); await p.click('.poner:has-text("Lámpara de techo")'); await p.keyboard.press('Escape'); const lampara = await brillo(); await foto(p, 'noche-lampara');
-  assert.ok(dia > noche + 10 && noche > lampara + 5 && lampara > oscuro + 8, JSON.stringify({ dia, noche, lampara, oscuro })); await p.waitForTimeout(1200); await guardado(p);
-  await p.reload(); await p.waitForSelector('#lista img', { state: 'attached' }); assert.deepEqual([await p.getAttribute('#deNoche', 'aria-checked'), await p.getAttribute('#focos', 'aria-checked')], ['true', 'false']);
-  await p.click('#pasear'); assert.equal(await p.isVisible('#deNoche'), true); await foto(p, 'noche-paseo'); await p.click('#deNoche'); assert.equal(await p.isHidden('#focos'), true); paso('de día y de noche');
+  assert.ok(dia > lampara + 10 && lampara > oscuro + 8, JSON.stringify({ dia, lampara, oscuro })); await p.waitForTimeout(1200); await guardado(p);
+  await p.reload(); await p.waitForSelector('#lista img', { state: 'attached' }); assert.equal(await p.getAttribute('#deNoche', 'aria-checked'), 'true');
+  await p.click('#pasear'); assert.equal(await p.isVisible('#deNoche'), true); await foto(p, 'noche-paseo'); await p.click('#deNoche'); assert.equal(await p.getAttribute('#deNoche', 'aria-checked'), 'false'); paso('de día y de noche');
 });
 const FOTO = (async ({ abre, foto }) => {
   // pasear con la foto realista: se revela sola y se puede guardar

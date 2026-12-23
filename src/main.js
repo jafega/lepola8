@@ -7,7 +7,7 @@ import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { crearCasa, plano, habs, habDePano, dentro, aBorde, COTA, BLANCO, sueloInicial } from './casa.js';
 import { SUELOS, PAREDES, TELAS, COLOCACION, conPiezas, pieza, norma, segundo, muestra, imagenes, conImagenes } from './acabados.js';
 import { Foto, escenaFoto, cielo as cieloFoto, cieloNoche } from './foto.js';
-import { FOCOS, aLuzDeDia, alumbra, aros, enciende, grupo as salaDe, luzDe, lucesFoto } from './luces.js';
+import { aLuzDeDia, alumbra, enciende, grupo as salaDe, luzDe, lucesFoto } from './luces.js';
 import { esquinas, pintaPapel } from './patron.js';
 import { TIPOS, construir, nuevo, obra, delPlano, viste } from './muebles.js';
 import { aPiezas } from './piezas.js';
@@ -44,7 +44,7 @@ const vacio = () => ({ v: 1, paredes: {}, suelos: {}, techos: {}, comunes: {}, c
 const inicial = () => ({ ...vacio(), items: [...obra(), ...delPlano()] });
 function enteraB(b) { b = { cosas: [], acabados: [], papeles: [], fav: [], colores: [], ...b }; b.cosas.forEach((c, i) => { c.id ||= c.archivo || 'cosa' + i; }); return b; }
 let estado = vacio(), biblioteca = enteraB(null), alm, ajustes = {}, lista = false;
-let vista = { hab: null, ver: 'b', corte: 3, nombres: true, andando: false, noche: false, focos: true };
+let vista = { hab: null, ver: 'b', corte: 3, nombres: true, andando: false, noche: false };
 let sel = null;                                      // { que:'pared'|'suelo'|…|'mueble', id }
 const pasado = [], futuro = []; let foto = '';
 const mallas = new Map();                            // id -> { g, clave }
@@ -139,9 +139,9 @@ const bulto = (it) => { const o = new THREE.Mesh(new THREE.BoxGeometry(it.w, it.
 function coloca(it) { const g = mallas.get(it.id)?.g; if (!g) return; g.position.set(it.x, COTA[it.planta] + it.y, it.z); g.rotation.y = it.rot * Math.PI / 180; }
 
 // de noche: las luces del techo (si están encendidas) y las lámparas puestas
-const fondoNoche = new THREE.Color('#141a26'), losAros = aros(); escena.add(losAros);
+const fondoNoche = new THREE.Color('#141a26');
 function luces() {
-  if (!vista.noche) return []; const l = vista.focos ? [...FOCOS] : [];
+  if (!vista.noche) return []; const l = [];
   for (const it of estado.items) {
     const g = mallas.get(it.id)?.g; if (!g || !g.visible) continue; g.updateMatrixWorld(true);
     for (const [p, k] of luzDe(g, esTecho(it))) { g.localToWorld(p); l.push({ sala: habDe(it).id, planta: it.planta, x: p.x, y: p.y, z: p.z, fuerza: 7 * k }); }
@@ -161,7 +161,7 @@ function visibles() {
   // desde arriba el sol viene del lado de la cámara; paseando entra por los ventanales
   const n = vista.noche; escena.background = n ? a ? cieloNoche() : fondoNoche : a ? cieloFoto() : colorFondo; escena.backgroundIntensity = n && a ? 3 : 1; escena.fog.color.copy(n ? fondoNoche : colorFondo); render.toneMapping = a ? THREE.AgXToneMapping : THREE.NeutralToneMapping; render.toneMappingExposure = a ? 1.25 : 1;
   if (a) sol.position.set(9, 8.2, 6.5).multiplyScalar(1.4); else sol.position.set(-11, 13, 5); cielo.intensity = n ? .1 : a ? 1.5 : 1.15;
-  sol.intensity = n ? .1 : 1.45; sol.color.set(n ? '#9db8ff' : '#fffaf2'); cielo.color.set(n ? '#9fb4e8' : '#ffffff'); escena.environmentIntensity = n ? .035 : .5; losAros.visible = n && a && vista.focos; document.body.classList.toggle('noche', n);
+  sol.intensity = n ? .1 : 1.45; sol.color.set(n ? '#9db8ff' : '#fffaf2'); cielo.color.set(n ? '#9fb4e8' : '#ffffff'); escena.environmentIntensity = n ? .035 : .5; document.body.classList.toggle('noche', n);
   for (const m of mallas.values()) enciende(m.g, n);
   casa.sombras(a);
   casa.altura('b', a || v !== 'b' ? 9 : vista.corte); casa.altura('p', a || v !== 'p' ? 9 : vista.corte);
@@ -827,7 +827,7 @@ function ver(v) {
   else { const y = v === 'p' ? COTA.p : 0, d = v === vista.ver ? 0 : y - (vista.ver === 'p' ? COTA.p : 0); orbita.target.y += d; camara.position.y += d; }
   vista.ver = v; barra(); visibles(); if (sel && sel.que !== 'mueble') elige(null); else marca(); guardaVista();
 }
-function barra() { document.querySelectorAll('#plantas button').forEach((b) => { const s = !sola() && b.dataset.v === (vista.andando ? mira.pl : vista.ver); b.className = s ? 'si' : ''; b.setAttribute('aria-pressed', String(s)); }); for (const [q, si] of [['#conFoto', conFoto()], ['#deNoche', vista.noche], ['#focos', vista.focos]]) $(q).setAttribute('aria-checked', String(si)); $('#focos').hidden = !vista.noche; $('#guardaFoto').hidden = !conFoto(); $('#pasear').setAttribute('aria-pressed', String(vista.andando)); $('#corte').value = vista.corte; $('#corte').disabled = vista.ver === 'todo'; $('#nombres').setAttribute('aria-pressed', String(vista.nombres)); $('#habitacion').value = vista.hab || ''; $('#habitacion').classList.toggle('si', !!vista.hab); $('#toda').hidden = !vista.hab || vista.andando; $('#vaciar').textContent = sola() ? 'Vaciar esta' : 'Vaciar'; }
+function barra() { document.querySelectorAll('#plantas button').forEach((b) => { const s = !sola() && b.dataset.v === (vista.andando ? mira.pl : vista.ver); b.className = s ? 'si' : ''; b.setAttribute('aria-pressed', String(s)); }); for (const [q, si] of [['#conFoto', conFoto()], ['#deNoche', vista.noche]]) $(q).setAttribute('aria-checked', String(si)); $('#guardaFoto').hidden = !conFoto(); $('#pasear').setAttribute('aria-pressed', String(vista.andando)); $('#corte').value = vista.corte; $('#corte').disabled = vista.ver === 'todo'; $('#nombres').setAttribute('aria-pressed', String(vista.nombres)); $('#habitacion').value = vista.hab || ''; $('#habitacion').classList.toggle('si', !!vista.hab); $('#toda').hidden = !vista.hab || vista.andando; $('#vaciar').textContent = sola() ? 'Vaciar esta' : 'Vaciar'; }
 $('#habitacion').append(h('option', { value: '' }, 'Toda la casa'), ...[['b', 'Planta baja'], ['p', 'Primera']].map(([pl, t]) => h('optgroup', { label: t }, HABS.filter((r) => r.planta === pl).map((r) => h('option', { value: r.id }, r.nombre)))));
 $('#habitacion').onchange = (e) => { aisla(e.target.value); e.target.blur(); }; $('#toda').onclick = () => aisla(null);
 document.querySelectorAll('#plantas button').forEach((b) => { b.onclick = () => ver(b.dataset.v); });
@@ -927,12 +927,12 @@ const claveFoto = () => vista.andando ? 'lepola-foto' : 'lepola-foto-plano', qui
 function conFoto(v) { if (v !== undefined) { quiere[claveFoto()] = v; nota(claveFoto(), v ? 'si' : 'no'); } return quiere[claveFoto()]; }
 const dice = (x, lista3) => { $('#estadoFoto').textContent = conFoto() ? x : ''; $('#guardaFoto').disabled = !lista3; };
 $('#conFoto').onclick = () => { conFoto(!conFoto()); barra(); dice(''); pinta(); };
-$('#deNoche').onclick = () => { vista.noche = !vista.noche; barra(); visibles(); guardaVista(); }; $('#focos').onclick = () => { vista.focos = !vista.focos; barra(); visibles(); guardaVista(); };
+$('#deNoche').onclick = () => { vista.noche = !vista.noche; barra(); visibles(); guardaVista(); if (vista.noche && !luces().length) aviso('De noche solo alumbran tus lámparas. Pon alguna desde Decoración.'); };
 // si se sale a tiempo no es que el aparato no pueda: solo queda «probando» si la página se cae
 const sinProbar = () => { for (const k in quiere) if (nota(k) === 'probando') nota(k, 'si'); }; addEventListener('pagehide', sinProbar);
 function revela(dt) {
   quieto += dt; if (quieto < .3 || ocupadoF) return;
-  const { version, ...e } = estado, a = vista.andando, firma = JSON.stringify([e, cambiosFoto, a, vista.noche, vista.focos, !a && [vista.ver, vista.hab, vista.corte]]);
+  const { version, ...e } = estado, a = vista.andando, firma = JSON.stringify([e, cambiosFoto, a, vista.noche, !a && [vista.ver, vista.hab, vista.corte]]);
   if (!foto3 || firma !== firmaF) {                   // la casa ha cambiado: se prepara otra vez
     ocupadoF = true; dice('Preparando la foto…'); requestAnimationFrame(() => setTimeout(() => {
       try {
@@ -986,7 +986,7 @@ function bucle(t) { requestAnimationFrame(bucle); const real = (t - antes) / 100
   try {
     alm = await abrirAlmacen(); const [d, b, v, a] = await Promise.all([alm.lee('actual'), alm.lee('biblioteca'), alm.lee('vista'), alm.ajustes().catch(() => ({}))]);
     ajustes = a; biblioteca = enteraB(b); estado = d ? alDia({ ...vacio(), ...d.estado }) : inicial(); const listos = resuelve();
-    if (v) vista = { hab: HABS.some((r) => r.id === v.hab && r.planta === v.ver) ? v.hab : null, ver: v.ver, corte: v.corte === 2.7 ? 3 : v.corte, nombres: v.nombres, andando: false, noche: !!v.noche, focos: v.focos !== false };
+    if (v) vista = { hab: HABS.some((r) => r.id === v.hab && r.planta === v.ver) ? v.hab : null, ver: v.ver, corte: v.corte === 2.7 ? 3 : v.corte, nombres: v.nombres, andando: false, noche: !!v.noche };
     foto = JSON.stringify(estado); aplica(); barra(); botones(); catalogo();
     if (v?.cam) { camara.position.fromArray(v.cam); orbita.target.fromArray(v.obj); orbita.update(); } else centra();
     lista = true; if (listos) guarda(); vigila(); ponGuardado(alm.soloMemoria ? 'Sin guardar en este navegador' : d ? 'Guardado' : '', alm.soloMemoria);
