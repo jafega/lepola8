@@ -201,6 +201,15 @@ PARTES.push(async ({ abre, foto, guardado, doc, url }) => {
   for (const k of Object.keys(vistos)) delete vistos[k]; assert.ok(await busca((t) => /^Pared de la ducha/.test(t))); const tres = await pinta('Marino'); assert.equal(tres.length, 1); assert.ok(['bano1-7', 'bano1-8'].includes(tres[0])); await foto(p, 'bano-ducha');
   await p.click('#ficha button:text-is("Toda la ducha")'); await pinta('Terracota'); e = (await doc()).paredes; assert.deepEqual([e['bano1-7'].c, e['bano1-8'].c, e['bano1-6'].c], ['#c06c4c', '#c06c4c', '#2f5d68']); await foto(p, 'bano-final'); paso('baño 1: ducha y paredes por separado');
 });
+PARTES.push(async ({ abre, foto, guardado, doc, url }) => {
+  // baño 2: la pared del lavabo y su continuación dentro de la ducha, por separado y sin perder lo pintado
+  let p = await abre(); await toque(p, guardado); const d = (await (await fetch(url + 'api/doc/actual')).json()).datos, viejo = { t: 'liso', c: '#c06c4c' }; d.estado.paredes = { 'bano2-0': viejo };
+  await p.evaluate((d) => fetch('api/doc/actual', { method: 'PUT', headers: { 'X-Lepola': '1', 'Content-Type': 'application/json' }, body: JSON.stringify(d) }), d); await p.close(); p = await abre();
+  await p.selectOption('#habitacion', 'bano2'); await p.waitForTimeout(500); await foto(p, 'bano2-antes');
+  const busca = async (t) => { for (let y = 100; y < 700; y += 40) for (let x = 500; x < 1200; x += 40) { await p.mouse.click(x, y); if (await p.evaluate(() => document.querySelector('#ficha h2')?.textContent) === t) return; } assert.fail('no encuentro: ' + t); };
+  await busca('ParedBaño 2, 1,09 m'); await p.click('#ficha [title="Salvia"]'); await guardado(p); assert.deepEqual((await doc()).paredes, { 'bano2-6': { t: 'liso', c: '#a9b7a0' }, 'bano2-7': viejo });
+  await busca('Pared de la duchaBaño 2, 0,75 m'); await p.click('#ficha [title="Marino"]'); await p.click('#ficha button:text-is("Azulejo")'); await guardado(p); const e = (await doc()).paredes; assert.deepEqual([Object.keys(e).sort(), e['bano2-6'].c, e['bano2-7'].c, e['bano2-7'].t], [['bano2-6', 'bano2-7'], '#a9b7a0', '#26364f', 'azulejo']); await foto(p, 'bano2'); paso('baño 2: pared del lavabo y de la ducha por separado');
+});
 const FOTO = (async ({ abre, foto }) => {
   // pasear con la foto realista: se revela sola y se puede guardar
   const p = await abre({ conFoto: 1, viewport: { width: 330, height: 260 } }); await p.evaluate(() => document.querySelector('#pasear').click());

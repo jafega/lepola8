@@ -11,7 +11,7 @@ La casa en 3D para decidir colores y muebles: pintar cada pared, cambiar suelos,
 - Cambiar un mueble con palabras crea una cosa `oculta` en la biblioteca; al guardar pasa a Mis cosas y al descartar se borra. El mueble puesto recuerda cómo era en `previo`.
 - El muñequito de la barra se arrastra a una habitación (o se toca, y luego la habitación) y el paseo empieza ahí.
 - La casa se guarda sola en `actual`. Además, lo que no se guarda como versión queda en copias `version-autocopia…`, una por cada media hora de trabajo; se conservan las 10 últimas y se borran al guardar una versión con nombre.
-- En el baño 1 las dos paredes de la ducha van aparte y las demás están partidas a 1,20 m (`tools/plano.py`). Lo que ya estaba pintado pasa a todos los trozos al abrir la casa o una versión (`alDia` en `src/main.js`).
+- En el baño 1 las dos paredes de la ducha van aparte y las demás están partidas a 1,20 m (`tools/plano.py`). En el baño 2 la pared del lavabo se parte donde empieza la ducha. Lo que ya estaba pintado pasa a todos los trozos al abrir la casa o una versión (`alDia` en `src/main.js`).
 - `src/acabados.js`: colores, materiales, juntas y patrones. `src/patron.js`: recortar una baldosa de una foto.
 - `npm run dev`: abre la casa en local sin código de acceso. `npm test`: pruebas del servidor y de navegador.
 - `dist/lepola8.html`: la misma web en un solo fichero, que guarda en el navegador. No se sube.

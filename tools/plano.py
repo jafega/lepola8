@@ -197,4 +197,15 @@ for p in de["bano1"]["panos"]:
     assert sum(len(t["huecos"]) for t in trozos if t["antes"] == p["id"]) == 2 * len(p["huecos"]), "la ventana no cabe en un solo trozo"
 de["bano1"]["panos"] = trozos
 
+# Baño 2: la pared del lavabo sigue por dentro de la ducha (el plato llega hasta esa z); se parte ahí, a toda altura
+DUCHA2, ps = -7.063, de["bano2"]["panos"]
+larga = next(p for p in ps if p["n"] == [-1, 0])
+corte = [larga["a"][0], DUCHA2]
+assert larga["b"][1] < DUCHA2 < larga["a"][1] and not larga["huecos"]
+nuevos = [{"id": f"bano2-{len(ps) + i}", "a": a, "b": b, "n": larga["n"], "huecos": [], "antes": larga["id"], "entero": [larga["a"], larga["b"]], **extra}
+          for i, (a, b, extra) in enumerate([(larga["a"], corte, {}), (corte, larga["b"], {"zona": "ducha"})])]
+for p in ps:
+    if max(p["a"][1], p["b"][1]) <= DUCHA2 + .01 and abs(p["a"][1] - p["b"][1]) + abs(p["a"][0] - p["b"][0]) > .5: p["zona"] = "ducha"      # las otras dos de la ducha ya iban aparte
+de["bano2"]["panos"] = [q for p in ps for q in (nuevos if p is larga else [p])]
+
 Path(__file__).parent.parent.joinpath("src/plano.json").write_text(json.dumps(casa, ensure_ascii=False, separators=(",", ":")))
