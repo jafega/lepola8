@@ -70,6 +70,11 @@ input[type=range] { accent-color:var(--azul); width:100%; }
 #fotos { position:fixed; left:50%; transform:translateX(-50%); bottom:calc(12px + env(safe-area-inset-bottom)); display:flex; gap:10px; align-items:center; background:var(--papel); border-radius:var(--r); box-shadow:var(--sombra); padding:6px 8px; }
 #estadoFoto { color:var(--suave); font-size:13px; font-variant-numeric:tabular-nums; min-width:160px; white-space:nowrap; }
 #estadoFoto:empty { display:none; }
+#muneco { touch-action:none; cursor:grab; } #muneco svg,#llevado svg { fill:var(--azul); stroke:none; }
+#llevado { position:fixed; left:0; top:0; z-index:5; pointer-events:none; text-align:center; }
+#llevado svg { display:block; width:64px; height:64px; margin:auto; filter:drop-shadow(0 3px 4px rgba(27,36,48,.35)); } #llevado.no svg { fill:var(--suave); }
+#llevado span { display:inline-block; background:var(--tinta); color:#fff; border-radius:6px; padding:3px 8px; font-size:12px; font-weight:600; white-space:nowrap; margin-bottom:4px; }
+.lineas h3 { margin:16px 0 4px; font-size:13px; } .lineas .nota { margin:0 0 6px; color:var(--suave); font-size:12px; }
 #abrirCatalogo { display:none; }
 #mando { position:fixed; right:28px; bottom:calc(84px + env(safe-area-inset-bottom)); width:112px; height:112px; border-radius:50%; background:rgba(255,255,255,.6); border:1px solid var(--raya); touch-action:none; }
 #mando i { position:absolute; left:34px; top:34px; width:44px; height:44px; border-radius:50%; background:var(--azul); pointer-events:none; }

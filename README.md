@@ -9,6 +9,8 @@ La casa en 3D para decidir colores y muebles: pintar cada pared, cambiar suelos,
 - `server/claude.py`: encarga los muebles 3D a Claude dejando una petición en `LEPOLA_BUZON`; el bot del servidor la recoge y deja la respuesta. Claude no tiene herramientas: devuelve una lista de piezas (JSON) que `src/piezas.js` convierte en geometría. Sin buzón, la opción no aparece.
 - `src/foto.js`: el paseo como una foto. Al pararse, `three-gpu-pathtracer` traza la luz en el navegador, se limpia el ruido y se revela. La versión 0.0.28 es la última que funciona con WebGL; las siguientes exigen WebGPU.
 - Cambiar un mueble con palabras crea una cosa `oculta` en la biblioteca; al guardar pasa a Mis cosas y al descartar se borra. El mueble puesto recuerda cómo era en `previo`.
+- El muñequito de la barra se arrastra a una habitación (o se toca, y luego la habitación) y el paseo empieza ahí.
+- La casa se guarda sola en `actual`. Además, lo que no se guarda como versión queda en copias `version-autocopia…`, una por cada media hora de trabajo; se conservan las 10 últimas y se borran al guardar una versión con nombre.
 - `src/acabados.js`: colores, materiales, juntas y patrones. `src/patron.js`: recortar una baldosa de una foto.
 - `npm run dev`: abre la casa en local sin código de acceso. `npm test`: pruebas del servidor y de navegador.
 - `dist/lepola8.html`: la misma web en un solo fichero, que guarda en el navegador. No se sube.

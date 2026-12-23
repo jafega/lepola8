@@ -163,6 +163,30 @@ PARTES.push(async ({ abre, foto, guardado, doc }) => {
   await p.click('#ficha button:text-is("Hasta el techo")'); await p.click('#ficha [title="Salvia"]'); await guardado(p); let e = await doc(); assert.equal(e.comunes.murete, 'alto'); assert.deepEqual(Object.keys(e.paredes), ['despacho-6']); await foto(p, 'muro-alto');
   await p.click('#ficha button:text-is("Murete de 1 m")'); await guardado(p); assert.equal((await doc()).comunes.murete, undefined); await p.click('#toda'); await p.click('[data-v=p]'); await p.waitForTimeout(300); await foto(p, 'murete-primera'); paso('muro opaco entre el despacho y el salón');
 });
+PARTES.push(async ({ abre, foto }) => {
+  // el muñequito: se suelta en una habitación y el paseo empieza ahí
+  const p = await abre(), donde = async (id) => { const c = await p.locator('#rotulos div').evaluateAll((d, n) => { const x = d.find((e) => e.textContent.startsWith(n) && e.getBoundingClientRect().width); const r = x.getBoundingClientRect(); return [r.x + r.width / 2, r.bottom + 8]; }, id); return c; };
+  const m = await p.locator('#muneco').boundingBox(), coge = async () => { await p.mouse.move(m.x + 10, m.y + 10); await p.mouse.down(); }, avisa = (t) => p.waitForFunction((t) => document.querySelector('#aviso').textContent.startsWith(t), t), anda = () => p.getAttribute('#pasear', 'aria-pressed');
+  let [x, y] = await donde('Cocina'); await coge(); await p.mouse.move(x, y, { steps: 6 }); assert.equal(await p.textContent('#llevado span'), 'Cocina'); await foto(p, 'muneco'); await p.mouse.up(); await avisa('Cocina.'); assert.equal(await anda(), 'true'); assert.equal(await p.locator('#llevado').count(), 0); await foto(p, 'muneco-cocina');
+  // desde dentro se puede volver a coger, y pasando por «Primera» se cambia de planta
+  const pr = await p.locator('[data-v=p]').boundingBox(); await coge(); await p.mouse.move(pr.x + 20, pr.y + 15, { steps: 4 }); await p.waitForTimeout(400); assert.equal(await anda(), 'false'); [x, y] = await donde('Habitación 2'); await p.mouse.move(x, y, { steps: 4 }); await p.mouse.up(); await avisa('Habitación 2.'); assert.equal(await p.getAttribute('[data-v=p]', 'aria-pressed'), 'true'); await foto(p, 'muneco-hab2'); await p.click('#pasear');
+  // fuera de la casa no
+  await coge(); await p.mouse.move(700, 780, { steps: 4 }); await p.mouse.up(); await avisa('Ahí no se puede'); assert.equal(await anda(), 'false');
+  // y sin arrastrar: tocarlo y luego tocar la habitación
+  await p.click('#muneco'); await p.waitForTimeout(100); [x, y] = await donde('Despacho'); await p.mouse.click(x, y); await avisa('Despacho.'); assert.equal(await anda(), 'true'); assert.equal(await p.getAttribute('#muneco', 'aria-pressed'), 'false'); paso('empezar el paseo con el muñequito');
+});
+PARTES.push(async ({ abre, foto, guardado, doc }) => {
+  // lo que no se guarda a mano queda en una copia automática, también al abrir otra versión encima
+  const p = await abre(), lista = async () => (await (await fetch(p.url() + 'api/versiones')).json()), autos = async () => (await lista()).filter((v) => v.id.startsWith('autocopia')); await toque(p, guardado); const n = (await doc()).items.length;
+  await p.click('#versiones'); await p.waitForSelector('.lineas h3'); assert.equal((await autos()).length, 1); await p.fill('dialog input', 'Con butaca'); await p.click('dialog button:text-is("Guardar versión")'); await p.waitForSelector('dialog', { state: 'hidden' }); await p.waitForTimeout(500); assert.equal((await autos()).length, 0);
+  await toque(p, guardado); await p.click('#versiones'); await foto(p, 'copias'); await p.click('.linea:has-text("Con butaca") button:text-is("Abrir")'); await p.waitForFunction((t) => document.querySelector('#aviso').textContent.startsWith(t), 'Has abierto «Con butaca»'); await guardado(p); assert.equal((await doc()).items.length, n);
+  const a = await autos(); assert.equal(a.length, 1); await p.click('#versiones'); assert.equal(await p.locator('.linea:has-text("Guardado automático") button:text-is("Sobrescribir")').count(), 0); await p.click('.linea:has-text("Guardado automático") button:text-is("Abrir")'); await p.waitForFunction((t) => document.querySelector('#aviso').textContent.startsWith(t), 'Has abierto la copia'); await guardado(p); assert.equal((await doc()).items.length, n + 1);
+  // sola, sin abrir Versiones ni pulsar nada
+  await toque(p, guardado); const antes = Date.now(); while ((await autos()).length < 2) { assert.ok(Date.now() - antes < 40000, 'no se copia sola'); await p.waitForTimeout(500); }
+  // y solo se quedan las últimas
+  await p.evaluate(async () => { for (let i = 0; i < 12; i++) await fetch('api/doc/version-autocopiavieja' + String.fromCharCode(97 + i), { method: 'PUT', headers: { 'X-Lepola': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ id: 'autocopiavieja' + String.fromCharCode(97 + i), nombre: 'Guardado automático', fecha: i, estado: {} }) }); });
+  await p.reload(); await p.waitForSelector('#lista img', { state: 'attached' }); await toque(p, guardado); await p.click('#versiones'); await p.waitForSelector('.lineas h3'); assert.equal((await autos()).length, 10); assert.ok((await lista()).some((v) => v.nombre === 'Con butaca')); paso('lo que no se guarda se guarda solo');
+});
 const FOTO = (async ({ abre, foto }) => {
   // pasear con la foto realista: se revela sola y se puede guardar
   const p = await abre({ conFoto: 1, viewport: { width: 330, height: 260 } }); await p.evaluate(() => document.querySelector('#pasear').click());

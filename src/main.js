@@ -50,9 +50,9 @@ const mallas = new Map();                            // id -> { g, clave }
 
 function registra() {                                // apunta el cambio para deshacer y guarda
   const s = JSON.stringify(estado); if (s === foto) return;
-  pasado.push(foto); if (pasado.length > 80) pasado.shift(); futuro.length = 0; foto = s; botones(); guarda();
+  pasado.push(foto); if (pasado.length > 80) pasado.shift(); futuro.length = 0; foto = s; botones(); guarda(); apuntaCopia();
 }
-function va(de, a) { if (!de.length) return; a.push(foto); foto = de.pop(); estado = JSON.parse(foto); if (resuelve()) foto = JSON.stringify(estado); if (sel?.que === 'mueble' && !item(sel.id)) sel = null; aplica(); botones(); guarda(); }
+function va(de, a) { if (!de.length) return; a.push(foto); foto = de.pop(); estado = JSON.parse(foto); if (resuelve()) foto = JSON.stringify(estado); if (sel?.que === 'mueble' && !item(sel.id)) sel = null; aplica(); botones(); guarda(); apuntaCopia(); }
 function botones() { $('#deshacer').disabled = !pasado.length; $('#rehacer').disabled = !futuro.length; }
 const item = (id) => estado.items.find((i) => i.id === id);
 
@@ -75,16 +75,32 @@ async function guardaYa(o = {}) {
   }
   guardando = false; if (otra) { otra = false; guarda(50); }
 }
+// Además de guardar la casa tal como está, lo que no se guarda a mano queda en Versiones como «Guardado automático»:
+// una copia por rato de trabajo, que se va actualizando, y solo las últimas
+const COPIAS = 10, RATO = 30 * 60e3, esCopia = (v) => /^autocopia[a-z0-9]+$/.test(v.id); let copia = null, tC = 0, colaC = Promise.resolve();
+function apuntaCopia() { if (lista && !tC) tC = setTimeout(copiaYa, 15000); }
+function copiaYa(o) {
+  if (!tC) return colaC; clearTimeout(tC); tC = 0; const ahora = Date.now(), nueva = !copia || ahora - copia.desde > RATO;
+  if (nueva) copia = { id: 'autocopia' + ahora.toString(36) + nuevoId().slice(0, 4), desde: ahora }; const c = copia; if (!vista.andando) c.mini = captura();      // paseando no: borraría la foto a medio revelar
+  const v = { id: c.id, nombre: 'Guardado automático', fecha: ahora, mini: c.mini, estado: structuredClone(estado) };
+  return (colaC = colaC.then(async () => {
+    try { await alm.escribe('version-' + v.id, v, { forzar: true, ...(o?.alSalir ? o : {}) }); if (nueva) for (const x of (await alm.versiones()).filter(esCopia).slice(COPIAS)) await alm.borraVersion(x.id); }
+    catch { apuntaCopia(); }
+  }));
+}
+// ya está en una versión con nombre: la copia sobra
+const sinCopia = () => { clearTimeout(tC); tC = 0; };      // recién abierto: aún no hay nada nuevo que copiar
+function sobraCopia() { sinCopia(); const c = copia; copia = null; if (c) colaC = colaC.then(() => alm.borraVersion(c.id)).catch(() => {}); }
 function conflicto() {
   ponGuardado('Hay cambios de otro dispositivo', true);
   dialogo('La casa ha cambiado en otro dispositivo', 'Alguien ha guardado cambios desde otro sitio mientras tenías esto abierto.', [
-    ['Quedarme con lo que veo aquí', () => guardaYa({ forzar: true })], ['Cargar lo más reciente', () => { pendiente = false; location.reload(); }, 'primario']]);
+    ['Quedarme con lo que veo aquí', () => guardaYa({ forzar: true })], ['Cargar lo más reciente', async () => { pendiente = false; await copiaYa(); location.reload(); }, 'primario']]);
 }
 document.addEventListener('visibilitychange', async () => {
   if (!lista) return;
-  if (document.visibilityState === 'hidden') { if (tV) vistaYa({ alSalir: true }); if (pendiente) { clearTimeout(tG); guardaYa({ alSalir: true }); } return; }
+  if (document.visibilityState === 'hidden') { if (tV) vistaYa({ alSalir: true }); if (pendiente) { clearTimeout(tG); guardaYa({ alSalir: true }); } copiaYa({ alSalir: true }); return; }
   if (pendiente || guardando || gesto || dlg.open) return;        // al volver, trae lo que se haya cambiado en otro sitio
-  try { const d = await alm.relee('actual'); if (d?.nuevo && !pendiente && !guardando && !gesto) { d.acepta(); estado = { ...vacio(), ...d.datos.estado }; foto = JSON.stringify(estado); pasado.length = futuro.length = 0; if (sel?.que === 'mueble' && !item(sel.id)) sel = null; aplica(); botones(); aviso('He cargado los últimos cambios.'); } } catch { /* sin conexión: se queda como está */ }
+  try { const d = await alm.relee('actual'); if (d?.nuevo && !pendiente && !guardando && !gesto) { d.acepta(); copia = null; estado = { ...vacio(), ...d.datos.estado }; foto = JSON.stringify(estado); pasado.length = futuro.length = 0; if (sel?.que === 'mueble' && !item(sel.id)) sel = null; aplica(); botones(); aviso('He cargado los últimos cambios.'); } } catch { /* sin conexión: se queda como está */ }
 });
 addEventListener('beforeunload', (e) => { if (pendiente || guardando) e.preventDefault(); });
 
@@ -183,14 +199,14 @@ lienzo.addEventListener('pointerdown', (e) => {
   if (dedos.size > 1) { sueltaMueble(); gesto = null; orbita.enabled = !vista.andando; return; }
   if (e.button) return;
   const t = toca(e.clientX, e.clientY); gesto = { x: e.clientX, y: e.clientY, t, px: e.clientX, py: e.clientY };
-  const it = t?.que === 'mueble' ? item(t.id) : null;
+  const it = t?.que === 'mueble' && !poniendo ? item(t.id) : null;
   if (it && !it.fijo && (e.pointerType === 'mouse' || sel?.id === it.id)) {
     const pl = new THREE.Plane(new THREE.Vector3(0, 1, 0), -t.punto.y);
     gesto.it = it; gesto.plano = pl; gesto.dx = it.x - t.punto.x; gesto.dz = it.z - t.punto.z; gesto.dy = t.punto.y - COTA[it.planta] - it.y; orbita.enabled = false;
   }
 }, true);
 lienzo.addEventListener('pointermove', (e) => {
-  if (!gesto) { if (e.pointerType === 'mouse' && !e.buttons) { const t = toca(e.clientX, e.clientY); lienzo.style.cursor = t?.que === 'mueble' && !item(t.id)?.fijo ? 'grab' : t ? 'pointer' : ''; } return; }
+  if (!gesto) { if (poniendo) return ensena(e.clientX, e.clientY); if (e.pointerType === 'mouse' && !e.buttons) { const t = toca(e.clientX, e.clientY); lienzo.style.cursor = t?.que === 'mueble' && !item(t.id)?.fijo ? 'grab' : t ? 'pointer' : ''; } return; }
   if (!gesto.mueve && Math.hypot(e.clientX - gesto.x, e.clientY - gesto.y) < 6) return;
   if (!gesto.mueve && gesto.it) { sel = { que: 'mueble', id: gesto.it.id }; lienzo.setPointerCapture(e.pointerId); lienzo.style.cursor = 'grabbing'; }
   gesto.mueve = true;
@@ -201,7 +217,7 @@ lienzo.addEventListener('pointermove', (e) => {
 function sueltaMueble() { if (gesto?.it && gesto.mueve) { registra(); ficha(); } }
 function finGesto(e) {
   dedos.delete(e.pointerId); if (!gesto) return; const g = gesto; 
-  if (g.mueve) sueltaMueble(); else if (e.type === 'pointerup') elige(g.t ? { que: g.t.que, id: g.t.id } : null);
+  if (g.mueve) sueltaMueble(); else if (e.type === 'pointerup' && poniendo) suelta(e.clientX, e.clientY); else if (e.type === 'pointerup') elige(g.t ? { que: g.t.que, id: g.t.id } : null);
   gesto = null; orbita.enabled = !vista.andando; lienzo.style.cursor = '';
 }
 lienzo.addEventListener('pointerup', finGesto); lienzo.addEventListener('pointercancel', finGesto);
@@ -442,25 +458,26 @@ function captura() {
 }
 const fecha = (t) => new Date(t).toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 $('#versiones').onclick = async () => {
-  let vs; try { vs = await alm.versiones(); } catch (e) { return aviso(e.message); }
+  let vs; try { await copiaYa(); vs = await alm.versiones(); } catch (e) { return aviso(e.message); }
   const n = h('input', { type: 'text', placeholder: 'Por ejemplo: salón verde', maxLength: 60, 'aria-label': 'Nombre de la versión' });
   // estado.version recuerda en qué versión se está trabajando, para proponer actualizarla
   const guardaV = async (sobre) => {
     const v = { id: sobre?.id, nombre: n.value.trim() || sobre?.nombre || 'Versión del ' + fecha(Date.now()), fecha: Date.now(), mini: captura() }, antes = estado.version;
     if (!v.id) { delete v.id; v.id = nuevoId() + nuevoId(); } estado.version = v.id;
-    try { await alm.guardaVersion({ ...v, estado }); foto = JSON.stringify(estado); guarda(); dlg.close(); aviso(sobre ? `«${v.nombre}» actualizada con la casa como está ahora.` : 'Versión guardada.'); }
+    try { await alm.guardaVersion({ ...v, estado }); foto = JSON.stringify(estado); guarda(); sobraCopia(); dlg.close(); aviso(sobre ? `«${v.nombre}» actualizada con la casa como está ahora.` : 'Versión guardada.'); }
     catch (e) { if (antes) estado.version = antes; else delete estado.version; aviso(e.message || 'No se ha podido guardar.'); }
   };
   const actual = vs.find((v) => v.id === estado.version);
   n.addEventListener('keydown', (e) => { if (e.key === 'Enter') guardaV(); });
-  const abre = async (v) => { try { const d = await alm.version(v.id); dlg.close(); carga({ ...d.estado, version: v.id }, `Has abierto «${v.nombre}».`); } catch { aviso('No he podido abrir esa versión.'); } };
+  const abre = async (v) => { try { const d = await alm.version(v.id); await copiaYa(); copia = null; dlg.close(); carga(esCopia(v) ? d.estado : { ...d.estado, version: v.id }, esCopia(v) ? `Has abierto la copia automática del ${fecha(v.fecha)}.` : `Has abierto «${v.nombre}».`); sinCopia(); } catch { aviso('No he podido abrir esa versión.'); } };
   const encima = (v) => { const b = h('button', { title: `Guardar la casa de ahora encima de «${v.nombre}»`, onclick: () => { if (b.dataset.seguro) { b.disabled = true; guardaV(v).then(() => { b.disabled = false; }); } else { b.dataset.seguro = 1; b.textContent = '¿Reemplazar?'; } } }, 'Sobrescribir'); return b; };
   const linea = (v) => { const b = h('button', { className: 'peligro', onclick: async () => { if (b.dataset.seguro) { try { await alm.borraVersion(v.id); l.remove(); } catch (e) { aviso(e.message); } } else { b.dataset.seguro = 1; b.textContent = '¿Seguro?'; } } }, 'Borrar');
-    const l = h('div', { className: 'linea' }, v.mini?.startsWith('data:image/') && h('img', { src: v.mini, alt: '' }), h('div', {}, h('b', {}, v.nombre), h('small', {}, fecha(v.fecha))), h('button', { onclick: () => abre(v) }, 'Abrir'), encima(v), b); return l; };
-  dialogo('Versiones', 'Guarda la casa como está ahora en una versión nueva, o encima de una que ya tengas. Al abrir una versión sustituye a lo que ves; puedes volver con Deshacer.', [['Cerrar']], h('div', {},
+    const l = h('div', { className: 'linea' }, v.mini?.startsWith('data:image/') && h('img', { src: v.mini, alt: '' }), h('div', {}, h('b', {}, v.nombre), h('small', {}, fecha(v.fecha))), h('button', { onclick: () => abre(v) }, 'Abrir'), !esCopia(v) && encima(v), b); return l; };
+  dialogo('Versiones', 'Guarda la casa como está ahora en una versión nueva, o encima de una que ya tengas. Al abrir una versión sustituye a lo que ves; puedes volver con Deshacer. Si no guardas nada, se va guardando solo.', [['Cerrar']], h('div', {},
     h('div', { className: 'junto' }, n, h('button', { className: 'primario', onclick: () => guardaV() }, actual ? 'Guardar como nueva' : 'Guardar versión')),
     actual && h('p', { className: 'claude' }, h('b', {}, `Estás en «${actual.nombre}»`), h('button', { className: 'ancho', onclick: () => guardaV({ ...actual }) }, 'Guardar los cambios en esta versión')),
-    h('div', { className: 'lineas' }, vs.map(linea), h('div', { className: 'linea' }, h('div', {}, h('b', {}, 'Como en el plano'), h('small', {}, 'La distribución que dibujó el estudio')), h('button', { onclick: () => { dlg.close(); carga(inicial(), 'Distribución del plano.'); } }, 'Abrir')))));
+    h('div', { className: 'lineas' }, vs.filter((v) => !esCopia(v)).map(linea), h('div', { className: 'linea' }, h('div', {}, h('b', {}, 'Como en el plano'), h('small', {}, 'La distribución que dibujó el estudio')), h('button', { onclick: () => { dlg.close(); copiaYa(); copia = null; carga(inicial(), 'Distribución del plano.'); sinCopia(); } }, 'Abrir')),
+      vs.some(esCopia) && [h('h3', {}, 'Guardado automático'), h('p', { className: 'nota' }, `Lo que has ido haciendo sin guardarlo como versión. Se quedan las ${COPIAS} últimas copias.`), ...vs.filter(esCopia).map(linea)])));
 };
 
 // ---------- catálogo ----------
@@ -757,13 +774,13 @@ $('#centrar').onclick = () => { centra(); guardaVista(); };
 orbita.addEventListener('end', () => guardaVista());
 function mirar() { camara.rotation.order = 'YXZ'; camara.rotation.set(mira.b, mira.a, 0); pinta(); }
 function teletransporta(pl) { mira.pl = pl; const [x, z, a] = pl === 'b' ? [.3, 6.6, .45] : [-.2, 1.2, .1]; camara.position.set(x, COTA[pl] + 1.6, z); if (vista.hab && habs[vista.hab].planta === pl) { const [q, w] = centroHab(habs[vista.hab]); if (libre(pl, q, w)) camara.position.set(q, COTA[pl] + 1.6, w); } mira.a = a; mira.b = -.08; mirar(); }
-function pasea(si, v) {
+function pasea(si, v, sitio) {
   if (!si) sinProbar(); $('#fotos').hidden = !si; vista.andando = si; document.body.classList.toggle('andando', si); $('#mando').hidden = !si || !movil; orbita.enabled = !si;
-  if (si) { orbGuardada = camOrb(); camara.fov = innerWidth < innerHeight ? 82 : 66; teletransporta(vista.ver === 'p' ? 'p' : 'b'); aviso(movil ? 'Desliza para mirar y usa el mando para andar.' : 'Arrastra para mirar. Anda con las flechas o W A S D.'); }
+  if (si) { orbGuardada = camOrb(); camara.fov = innerWidth < innerHeight ? 82 : 66; if (sitio) { mira.pl = sitio.r.planta; mira.a = sitio.a; mira.b = -.08; camara.position.set(sitio.x, COTA[mira.pl] + 1.6, sitio.z); mirar(); } else teletransporta(vista.ver === 'p' ? 'p' : 'b'); aviso((sitio ? `${sitio.r.nombre}. ` : '') + (movil ? 'Desliza para mirar y usa el mando para andar.' : 'Arrastra para mirar. Anda con las flechas o W A S D.')); }
   else { camara.fov = 38; const o = orbGuardada; orbGuardada = null; camara.position.fromArray(o.p); orbita.target.fromArray(o.o); orbita.update(); if (v) { vista.ver = v; centra(); } }
   encuadra(); camara.updateProjectionMatrix(); elige(null); barra(); visibles(); 
 }
-$('#pasear').onclick = () => pasea(!vista.andando);
+$('#pasear').onclick = () => { recoge(); pasea(!vista.andando); };
 function libre(pl, x, z) {
   const R = .18; for (const [a, b] of [[0, 0], [R, 0], [-R, 0], [0, R], [0, -R]]) {
     const X = x + a, Z = z + b, P = plano.plantas[pl]; if (!dentro(P.casco, X, Z) || P.muros.some((m) => dentro(m, X, Z))) return false;
@@ -771,6 +788,46 @@ function libre(pl, x, z) {
     if ((pl === 'p' ? ['vacio', 'escalera-p'] : ['escalera-b']).some((i) => dentro(habs[i].contorno, X, Z))) return false;
   } return true;
 }
+// el muñequito: se arrastra desde la barra hasta una habitación (o se toca, y luego la habitación) y el paseo empieza ahí
+let poniendo = false, llevado = null, zona = null;
+function sitioEn(x, y) {                              // qué habitación se ve en ese punto y el hueco libre más cercano
+  const t = toca(x, y); if (!t) return null;
+  const r = t.que === 'mueble' ? habDe(item(t.id)) : t.que === 'pared' ? habDePano(t.id) : habEn(t.planta, t.punto.x, t.punto.z); if (!r || !HABS.includes(r)) return null;
+  const estorba = estado.items.filter((i) => i.planta === r.planta && !esPared(i) && !esTecho(i) && i.h > .1), hueco = (a, b) => estorba.every((i) => { const [mx, mz] = medio(i); return Math.abs(a - i.x) > mx + .25 || Math.abs(b - i.z) > mz + .25; });
+  const xs = r.contorno.map((c) => c[0]), zs = r.contorno.map((c) => c[1]); let m = null, d = 1e9;
+  for (const [a, b] of [[t.punto.x, t.punto.z]].concat(...Array.from({ length: Math.ceil((Math.max(...xs) - Math.min(...xs)) / .15) }, (_, i) => Array.from({ length: Math.ceil((Math.max(...zs) - Math.min(...zs)) / .15) }, (_, j) => [Math.min(...xs) + i * .15, Math.min(...zs) + j * .15])))) {
+    const q = Math.hypot(a - t.punto.x, b - t.punto.z); if (q >= d || !dentro(r.contorno, a, b) || !libre(r.planta, a, b)) continue; const k = q + (hueco(a, b) ? 0 : 50); if (k < d) { d = k; m = [a, b]; }
+  }
+  if (!m) return null;
+  // y mira hacia donde más habitación se ve, sin un armario delante
+  const altos = estado.items.filter((i) => i.planta === r.planta && i.h > 1.2 && !esPared(i) && !esTecho(i)), tapa = (a, b) => altos.some((i) => { const [mx, mz] = medio(i); return Math.abs(a - i.x) < mx && Math.abs(b - i.z) < mz; });
+  const lejos = Array.from({ length: 36 }, (_, k) => { const w = k * Math.PI / 18; let l = 0; for (; l < 12; l += .1) { const a = m[0] - Math.sin(w) * l, b = m[1] - Math.cos(w) * l; if (!dentro(r.contorno, a, b) || tapa(a, b)) break; } return l; });
+  const luz = plano.plantas[r.planta].huecos.filter((q) => q.tipo === 'ventana').map((q) => [(q.a[0] + q.b[0]) / 2, (q.a[1] + q.b[1]) / 2]).filter(([a, b]) => aBorde(r.contorno, a, b) < .4).map(([a, b]) => Math.atan2(m[0] - a, m[1] - b));      // mejor con una ventana delante
+  const abierto = lejos.map((_, k) => [-3, -2, -1, 0, 1, 2, 3].reduce((s, j) => s + Math.min(6, lejos[(k + j + 36) % 36]), 0) + (luz.some((w) => Math.cos(w - k * Math.PI / 18) > .93) ? 9 : 0)), a = abierto.indexOf(Math.max(...abierto)) * Math.PI / 18;
+  return { r, x: m[0], z: m[1], a };
+}
+function ensena(x, y) {
+  if (!llevado) { llevado = h('div', { id: 'llevado' }, h('span'), $('#muneco svg').cloneNode(true)); document.body.append(llevado); }
+  const encima = document.elementFromPoint(x, y), s = encima === lienzo ? sitioEn(x, y) : null; llevado.className = s ? '' : 'no'; llevado.firstChild.textContent = s ? s.r.nombre : 'Suéltame en una habitación'; llevado.style.transform = `translate(${x}px,${y}px) translate(-50%,-100%)`;
+  if (zona?.userData.r !== s?.r) {
+    if (zona) { escena.remove(zona); zona.geometry.dispose(); zona.material.dispose(); zona = null; }
+    if (s) { zona = new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape(s.r.contorno.map(([a, b]) => new THREE.Vector2(a, -b)))), new THREE.MeshBasicMaterial({ color: '#2347d9', transparent: true, opacity: .32, depthWrite: false, side: THREE.DoubleSide, toneMapped: false })); zona.rotation.x = -Math.PI / 2; zona.position.y = COTA[s.r.planta] + .015; zona.userData.r = s.r; escena.add(zona); }
+    pinta();
+  }
+  const b = encima?.closest?.('#plantas button'); if (b && b.dataset.v !== 'todo' && b.dataset.v !== vista.ver) ver(b.dataset.v);      // pasar por «Primera» cambia de planta sin soltarlo
+  return s;
+}
+function quitaLlevado() { llevado?.remove(); llevado = null; if (zona) { escena.remove(zona); zona.geometry.dispose(); zona.material.dispose(); zona = null; pinta(); } }
+function recoge() { poniendo = false; $('#muneco').setAttribute('aria-pressed', 'false'); quitaLlevado(); }
+function suelta(x, y) { const s = ensena(x, y); if (!s) { quitaLlevado(); return aviso('Ahí no se puede empezar. Elige una habitación.'); } recoge(); pasea(true, null, s); }
+{ const m = $('#muneco'); let de = null, va = false;
+  m.addEventListener('pointerdown', (e) => { if (e.button || de) return; de = e; va = false; m.setPointerCapture(e.pointerId); });
+  m.addEventListener('pointermove', (e) => { if (e.pointerId !== de?.pointerId) return; if (!va) { if (Math.hypot(e.clientX - de.clientX, e.clientY - de.clientY) < 6) return; va = true; recoge(); plano3D(); } ensena(e.clientX, e.clientY); });
+  m.addEventListener('pointerup', (e) => { if (e.pointerId !== de?.pointerId) return; de = null; if (va) { suelta(e.clientX, e.clientY); m.dataset.va = 1; setTimeout(() => delete m.dataset.va); } });
+  m.addEventListener('pointercancel', () => { de = null; recoge(); });
+  m.onclick = () => { if (m.dataset.va) return; if (poniendo) return recoge(); plano3D(); poniendo = true; m.setAttribute('aria-pressed', 'true'); aviso('Toca la habitación donde quieras empezar el paseo.'); };
+}
+function plano3D() { elige(null); document.body.classList.remove('catalogo'); if (vista.andando) pasea(false); if (vista.ver === 'todo') ver('b'); }      // para elegir hay que ver una planta por dentro
 const teclas = new Set(), palo = { x: 0, y: 0 };
 function anda(dt) {
   let f = -palo.y, l = palo.x; const t = (...k) => k.some((q) => teclas.has(q));
@@ -788,7 +845,7 @@ addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.metaKey) return;
   if (vista.andando && ['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) { teclas.add(k); e.preventDefault(); return; }
   const it = sel?.que === 'mueble' ? item(sel.id) : null;
-  if (k === 'escape') return sel ? elige(null) : vista.andando ? pasea(false) : vista.hab && aisla(null);
+  if (k === 'escape') return poniendo ? recoge() : sel ? elige(null) : vista.andando ? pasea(false) : vista.hab && aisla(null);
   if (!it) return;
   if (k === 'delete' || k === 'backspace') { e.preventDefault(); borra(); } else if (k === 'r' || k === 'e') { gira(e.shiftKey ? 15 : -90); ficha(); } else if (k === 'q') { gira(90); ficha(); }
   else if (k.startsWith('arrow') && !it.fijo && !esPared(it)) { e.preventDefault(); const s = e.shiftKey ? .1 : .01, x = +(it.x + (k === 'arrowright' ? s : k === 'arrowleft' ? -s : 0)).toFixed(3), z = +(it.z + (k === 'arrowdown' ? s : k === 'arrowup' ? -s : 0)).toFixed(3); if (!cabeEn(it, x, z)) return; it.x = x; it.z = z; coloca(it); marca(); registra(); pinta(true); }
