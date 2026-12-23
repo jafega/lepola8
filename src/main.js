@@ -6,8 +6,10 @@ import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { crearCasa, plano, habs, habDePano, dentro, aBorde, COTA, BLANCO, sueloInicial } from './casa.js';
 import { SUELOS, PAREDES, TELAS, COLOCACION, conPiezas, pieza, norma, segundo, muestra, imagenes, conImagenes } from './acabados.js';
+import { Foto, escenaFoto, cielo as cieloFoto } from './foto.js';
 import { esquinas } from './patron.js';
 import { TIPOS, construir, nuevo, obra, delPlano, viste } from './muebles.js';
+import { aPiezas } from './piezas.js';
 import { abrirAlmacen, Conflicto, SinSesion } from './almacen.js';
 import { construirPropio, partesDe, leeModelo, leeFoto, recorta, aBlob, miniatura, extension, EXT_MODELO } from './propios.js';
 
@@ -24,7 +26,7 @@ const lienzo = $('#lienzo'), movil = matchMedia('(pointer:coarse)').matches;
 const render = new THREE.WebGLRenderer({ canvas: lienzo, antialias: true, preserveDrawingBuffer: false });
 render.setPixelRatio(Math.min(devicePixelRatio, 2)); render.toneMapping = THREE.NeutralToneMapping;
 render.shadowMap.enabled = true; render.shadowMap.type = THREE.PCFShadowMap; render.shadowMap.autoUpdate = false; render.localClippingEnabled = true;
-const escena = new THREE.Scene(); escena.background = new THREE.Color('#e6eaee'); escena.fog = new THREE.Fog('#e6eaee', 28, 42);
+const escena = new THREE.Scene(); const colorFondo = new THREE.Color('#e6eaee'); escena.background = colorFondo; escena.fog = new THREE.Fog('#e6eaee', 28, 42);
 const pm = new THREE.PMREMGenerator(render); escena.environment = pm.fromScene(new RoomEnvironment(), .04).texture; escena.environmentIntensity = .5;
 const cielo = new THREE.HemisphereLight('#ffffff', '#e6e2dc', .62); escena.add(cielo);
 const sol = new THREE.DirectionalLight('#fffaf2', 1.45); sol.castShadow = true; sol.shadow.mapSize.setScalar(movil ? 2048 : 4096);
@@ -64,7 +66,7 @@ async function guardaYa(o = {}) {
   if (typeof o !== 'object') o = {};
   if (guardando) { otra = true; return; }
   guardando = true; pendiente = false;
-  try { await alm.escribe('actual', { estado }, o); ponGuardado(alm.soloMemoria ? 'Sin guardar en este navegador' : 'Guardado', alm.soloMemoria); }
+  try { await alm.escribe('actual', { estado }, o); if (!pendiente) ponGuardado(alm.soloMemoria ? 'Sin guardar en este navegador' : 'Guardado', alm.soloMemoria); }
   catch (e) {
     pendiente = true;
     if (e instanceof Conflicto) conflicto();
@@ -90,7 +92,8 @@ addEventListener('beforeunload', (e) => { if (pendiente || guardando) e.preventD
 function aplica() {
   casa.pintar(estado); sincroniza(); marca(); ficha(); pinta(true);
 }
-const claveDe = ({ id, x, y, z, rot, planta, fijo, obra: o, nombre, cosa, espera, ...r }) => JSON.stringify(r);
+const claveDe = ({ id, x, y, z, rot, planta, fijo, obra: o, nombre, cosa, espera, previo, ...r }) => JSON.stringify(r);
+let cambiosFoto = 0;                                   // modelos e imágenes que van llegando
 function sincroniza() {
   const vivos = new Set(estado.items.map((i) => i.id));
   for (const [id, m] of mallas) if (!vivos.has(id)) { m.g.removeFromParent(); mallas.delete(id); }
@@ -101,7 +104,7 @@ function sincroniza() {
       m.clave = k;
       if (it.tipo === 'propio') {
         if (!m.g.children.length) m.g.add(bulto(it));
-        construirPropio(it, alm).then((g) => { if (m.clave !== k) return; m.g.clear(); m.g.add(g); marca(); pinta(true); }).catch(() => aviso(`No he podido cargar «${it.nombre}».`));
+        construirPropio(it, alm).then((g) => { if (m.clave !== k) return; m.g.clear(); m.g.add(g); cambiosFoto++; marca(); pinta(true); }).catch(() => aviso(`No he podido cargar «${it.nombre}».`));
       } else { m.g.traverse((o) => o.geometry?.dispose()); m.g.clear(); m.g.add(construir(it)); }
     }
     coloca(it);
@@ -122,7 +125,8 @@ function visibles() {
   b.fachada.visible = p.fachada.visible = v === 'todo'; b.techos.visible = p.techos.visible = a;
   escena.fog.far = a ? 60 : 48; escena.fog.near = 34;
   // desde arriba el sol viene del lado de la cámara; paseando entra por los ventanales
-  if (a) sol.position.set(9, 13, 6); else sol.position.set(-11, 13, 5); cielo.intensity = a ? 1.5 : 1.15;
+  escena.background = a ? cieloFoto() : colorFondo; render.toneMapping = a ? THREE.AgXToneMapping : THREE.NeutralToneMapping; render.toneMappingExposure = a ? 1.25 : 1;
+  if (a) sol.position.set(9, 8.2, 6.5).multiplyScalar(1.4); else sol.position.set(-11, 13, 5); cielo.intensity = a ? 1.5 : 1.15;
   casa.sombras(a);
   casa.altura('b', a || v !== 'b' ? 9 : vista.corte); casa.altura('p', a || v !== 'p' ? 9 : vista.corte);
   for (const it of estado.items) { const m = mallas.get(it.id); if (m) m.g.visible = s ? it.planta === habs[s].planta && habDe(it).id === s : it.planta === 'p' ? v !== 'b' : v !== 'p' || enSalon(it.x, it.z); }
@@ -202,8 +206,8 @@ function finGesto(e) {
 }
 lienzo.addEventListener('pointerup', finGesto); lienzo.addEventListener('pointercancel', finGesto);
 
-const esPared = (it) => it.tipo === 'propio' ? it.modo === 'cuadro' : !!TIPOS[it.tipo].pared;
-const esTecho = (it) => !!TIPOS[it.tipo]?.techo;
+const esPared = (it) => it.tipo === 'propio' ? it.modo === 'cuadro' || it.va === 'pared' : !!TIPOS[it.tipo].pared;
+const esTecho = (it) => it.va === 'techo' || !!TIPOS[it.tipo]?.techo;
 const medio = (it) => { const a = it.rot * Math.PI / 180, c = Math.abs(Math.cos(a)), s = Math.abs(Math.sin(a)); return [(it.w * c + it.d * s) / 2, (it.w * s + it.d * c) / 2]; };
 function mueveMueble(e) {
   const it = gesto.it;
@@ -335,8 +339,9 @@ function ficha() {
   const tit = (t) => f.append(h('h3', {}, t));
   if (sel.que === 'pared') {
     const r = habDePano(sel.id), p = r.panos.find((k) => k.id === sel.id), a = estado.paredes[sel.id] || { t: 'liso', c: BLANCO };
-    cab('Pared', `${r.nombre}, ${Math.hypot(p.b[0] - p.a[0], p.b[1] - p.a[1]).toFixed(2).replace('.', ',')} m`);
+    cab(p.murete ? 'Muro del despacho' : 'Pared', `${r.nombre}, ${Math.hypot(p.b[0] - p.a[0], p.b[1] - p.a[1]).toFixed(2).replace('.', ',')} m`);
     f.append(...ambitos([['esta', 'Esta pared'], ['hab', 'Habitación'], ['planta', 'Planta'], ['casa', 'Casa']]));
+    if (p.murete) f.append(h('h3', {}, 'Altura de este muro'), segmento([['bajo', 'Murete de 1 m'], ['alto', 'Hasta el techo']], estado.comunes.murete || 'bajo', (v) => { if (v === 'alto') estado.comunes.murete = v; else delete estado.comunes.murete; casa.pintar(estado); registra(); marca(); ficha(); pinta(true); }));
     f.append(editor(estado.paredes[sel.id], a, PAREDES, (n, o) => { for (const id of sobre('pared', sel.id)) estado.paredes[id] = { ...a, ...estado.paredes[id], ...structuredClone(o) }; casa.pintar(estado); }));
     if (estado.paredes[sel.id]) f.append(h('div', { className: 'fila aparte' }, h('button', { onclick: () => { for (const id of sobre('pared', sel.id)) delete estado.paredes[id]; casa.pintar(estado); registra(); ficha(); pinta(); } }, 'Volver a blanco')));
   } else if (sel.que === 'suelo') {
@@ -371,10 +376,15 @@ function fichaMueble(f, cab, tit) {
   const it = item(sel.id); if (!it) return; const T = TIPOS[it.tipo];
   cab(nombreDe(it), habEn(it.planta, it.x, it.z)?.nombre);
   const cambia = (fin) => { sincroniza(); marca(); if (fin) registra(); };
-  const c = biblioteca.cosas.find((x) => x.id === it.cosa), clave = c ? 'cosa:' + c.id : it.tipo !== 'propio' ? 'tipo:' + it.tipo : null;
+  const c = biblioteca.cosas.find((x) => x.id === it.cosa), clave = c ? !c.oculta && 'cosa:' + c.id : it.tipo !== 'propio' ? 'tipo:' + it.tipo : null;
   if (/^https?:/.test(c?.url)) f.append(h('p', { className: 'tienda' }, h('a', { href: c.url, target: '_blank', rel: 'noopener noreferrer' }, 'Ver en la tienda'), c.precio && ` · ${c.precio}`));
-  if (c?.tarea) f.append(h('p', { className: 'claude' }, h('b', {}, 'Claude lo está construyendo'), marcha[c.tarea] === 'cola' ? 'En cola. ' : 'Tarda unos minutos. ', 'Puedes seguir con otra cosa o cerrar: aparecerá solo.'));
-  else if (c?.error) f.append(h('p', { className: 'claude mal' }, h('b', {}, 'Claude no ha podido'), c.error), h('div', { className: 'fila' }, h('button', { onclick: () => encarga(c, c.pedido) }, 'Volver a intentarlo')));
+  if (c?.tarea) f.append(h('p', { className: 'claude' }, h('b', {}, it.previo ? 'Claude está con el cambio' : 'Claude lo está construyendo'), marcha[c.tarea] === 'cola' ? 'En cola. ' : 'Tarda unos minutos. ', 'Puedes seguir con otra cosa o cerrar: aparecerá solo.'));
+  else if (c?.error) f.append(h('p', { className: 'claude mal' }, h('b', {}, 'Claude no ha podido'), c.error), h('div', { className: 'fila' }, h('button', { onclick: () => encarga(c, c.pedido) }, 'Volver a intentarlo'), it.previo && h('button', { onclick: () => comoAntes(it) }, 'Dejarlo como estaba')));
+  else if (it.previo) { const n = h('input', { type: 'text', value: nombreDe(it), maxLength: 40, 'aria-label': 'Nombre del mueble nuevo' }); f.append(h('div', { className: 'claude' }, h('b', {}, 'Así queda con tu cambio'), 'El mueble original no ha cambiado. Guárdalo para tenerlo en Mis cosas.', h('label', { className: 'campo' }, 'Nombre', n), h('div', { className: 'fila' }, h('button', { className: 'primario', onclick: () => { it.nombre = n.value.trim() || it.nombre; guardaMio(it); } }, 'Guardar'), h('button', { onclick: () => comoAntes(it) }, 'Dejarlo como estaba')))); }
+  if (ajustes.claude && !c?.tarea) {
+    const q = h('textarea', { rows: 3, maxLength: 1000, placeholder: 'Por ejemplo: de terciopelo verde, con patas doradas y los brazos más finos', 'aria-label': 'Cómo quieres que cambie' });
+    f.append(h('h3', {}, 'Cambiarlo con palabras'), q, h('div', { className: 'fila' }, h('button', { onclick: (e) => { if (!q.value.trim()) return q.focus(); e.target.disabled = true; e.target.textContent = 'Pidiéndolo…'; retoca(it, q.value.trim()).catch((x) => { aviso(x.message); e.target.disabled = false; e.target.textContent = 'Que lo cambie Claude'; }); } }, 'Que lo cambie Claude'), c?.anterior && h('button', { onclick: () => vuelve(c, it) }, 'Modelo anterior')), h('p', { className: 'sep' }, 'Se crea un mueble nuevo. El del menú se queda como está.'));
+  }
   f.append(h('label', { className: 'marca' }, h('input', { type: 'checkbox', checked: !!it.fijo, onchange: (e) => { it.fijo = e.target.checked ? 1 : 0; registra(); ficha(); } }), 'Bloqueado (no se mueve al arrastrar)'));
   if (!esPared(it)) {
     tit('Girar'); const r = h('input', { type: 'range', min: 0, max: 359, value: it.rot, 'aria-label': 'Giro en grados', oninput: () => { it.rot = +r.value; coloca(it); marca(); pinta(true); }, onchange: () => registra() });
@@ -392,10 +402,6 @@ function fichaMueble(f, cab, tit) {
   else if (it.ext === 'piezas' && it.modo === 'modelo') {
     const z = h('div'); f.append(h('h3', {}, 'Colores y telas'), z);
     partesDe(it, alm).then((ps) => z.replaceChildren(...Object.entries(ps).map(([k, m]) => { const v = it.partes?.[k] || m.color, t = String(m.nombre || k).slice(0, 30); return plegado(t, norma(v).c, editor(v, m.color, TELAS, (n) => { it.partes = { ...it.partes, [k]: n }; cambia(); }, { simple: 1, titulo: `Tela o patrón: ${t.toLowerCase()}` })); }), ...(it.partes ? [h('div', { className: 'fila aparte' }, h('button', { onclick: () => { delete it.partes; cambia(true); ficha(); } }, 'Colores originales'))] : []))).catch(() => {});
-    if (ajustes.claude && c && !c.tarea) {
-      const q = h('textarea', { rows: 3, maxLength: 1000, placeholder: 'Por ejemplo: los brazos son más finos y las patas, negras', 'aria-label': 'Qué hay que cambiar' });
-      f.append(h('h3', {}, 'Pedir un cambio a Claude'), q, h('div', { className: 'fila' }, h('button', { onclick: (e) => { if (q.value.trim()) { e.target.disabled = true; retoca(c, it, q.value.trim()).catch((x) => { aviso(x.message); e.target.disabled = false; }); } } }, 'Pedir cambio'), c.anterior && h('button', { onclick: () => vuelve(c, it) }, 'Modelo anterior')));
-    }
   }
   else if (it.modo === 'modelo') { tit('Teñir el modelo'); f.append(colores(it.tinte || '#ffffff', (c) => { it.tinte = c; cambia(); })); if (it.tinte) f.append(h('div', { className: 'fila' }, h('button', { onclick: () => { delete it.tinte; cambia(true); ficha(); } }, 'Colores originales'))); }
   else if (it.modo === 'caja') { tit('Color de los lados'); f.append(colores(it.c1, (c) => { it.c1 = c; cambia(); })); }
@@ -468,9 +474,10 @@ function catalogo() {
   const deTipo = (k) => carta('tipo:' + k, TIPOS[k].nombre, mini(k), () => anade(nuevo(k, 'b', 0, 0)));
   const deCosa = (c) => carta('cosa:' + c.id, c.nombre, c.mini, () => ponCosa(c), c.tarea ? 'Claude está en ello…' : c.error ? 'No ha salido' : c.precio);
   if (grupo === 'Favoritos') { const xs = biblioteca.fav.map((k) => { const [q, i] = [k.slice(0, 4), k.slice(5)], c = q === 'cosa' && biblioteca.cosas.find((x) => x.id === i); return q === 'tipo' ? TIPOS[i] && deTipo(i) : c && deCosa(c); }).filter(Boolean); l.replaceChildren(...(xs.length ? xs : [h('p', {}, 'Toca la estrella de un mueble y lo tendrás aquí a mano.')])); }
-  else if (grupo === 'Mis cosas') l.replaceChildren(...(biblioteca.cosas.length ? biblioteca.cosas.map((c) => { const e = deCosa(c), b = h('button', { className: 'quitar', 'aria-label': `Quitar ${c.nombre} de la lista`, onclick: () => { if (!b.dataset.seguro) { b.dataset.seguro = 1; b.textContent = '¿Quitar?'; return; } cambiaBiblio((d) => { d.cosas = d.cosas.filter((x) => x.id !== c.id); d.fav = d.fav.filter((x) => x !== 'cosa:' + c.id); }); } }, '✕'); e.append(b); return e; }) : [h('p', {}, 'Aquí se guarda lo que traigas de una tienda o subas: el sofá que has visto, una lámpara, un cuadro… Podrás ponerlo siempre que quieras.')]));
+  else if (grupo === 'Mis cosas') l.replaceChildren(...(mias().length ? mias().map((c) => { const e = deCosa(c), b = h('button', { className: 'quitar', 'aria-label': `Quitar ${c.nombre} de la lista`, onclick: () => { if (!b.dataset.seguro) { b.dataset.seguro = 1; b.textContent = '¿Quitar?'; return; } cambiaBiblio((d) => { d.cosas = d.cosas.filter((x) => x.id !== c.id); d.fav = d.fav.filter((x) => x !== 'cosa:' + c.id); }); } }, '✕'); e.append(b); return e; }) : [h('p', {}, 'Aquí se guarda lo que traigas de una tienda o subas: el sofá que has visto, una lámpara, un cuadro… Podrás ponerlo siempre que quieras.')]));
   else l.replaceChildren(...Object.entries(TIPOS).filter(([, t]) => t.grupo === grupo).map(([k]) => deTipo(k)));
 }
+const mias = () => biblioteca.cosas.filter((c) => !c.oculta);   // oculta: un cambio pedido a Claude que aún no se ha guardado
 const estudio = { e: new THREE.Scene(), c: new THREE.PerspectiveCamera(28, 1.3, .01, 50) }; estudio.e.environment = escena.environment; { const l = new THREE.DirectionalLight('#fff', 1.6); l.position.set(2, 4, 3); estudio.e.add(l, new THREE.HemisphereLight('#fff', '#ccc', .8)); }
 function retrata(o, L = 168, A = 128, de = [.6, .45, 1], tipo = 'image/webp') {   // imagen de un objeto 3D
   estudio.c.aspect = L / A; estudio.c.updateProjectionMatrix(); const t = new THREE.WebGLRenderTarget(L, A, { samples: 4 }), b = new THREE.Box3().setFromObject(o), s = b.getBoundingSphere(new THREE.Sphere());
@@ -497,13 +504,13 @@ function favorito(k) { const si = !biblioteca.fav.includes(k); cambiaBiblio((b) 
 const meteCosa = (c) => cambiaBiblio((b) => { if (!b.cosas.some((x) => x.id === c.id)) b.cosas.unshift(structuredClone(c)); });
 function guardaMio(it) {                              // tal como está ahora: medidas, colores y telas
   const g = mallas.get(it.id).g.clone(true); g.position.set(0, 0, 0); g.rotation.set(0, 0, 0);
-  const { w, d, h: a, tipo, modo, archivo, ext, c1, c2, partes, tinte } = it, de = biblioteca.cosas.find((x) => x.id === it.cosa), c = structuredClone({ id: nuevoId(), nombre: nombreDe(it), modo: tipo === 'propio' ? modo : 'mueble', tipo, archivo, ext, m: [w, d, a], c1, c2, partes, tinte, url: de?.url, precio: de?.precio, fotos: de?.fotos, mini: retrata(g) });
-  if (de?.tarea) return aviso('Espera a que Claude lo termine.'); meteCosa(c); it.cosa = c.id; registra(); ficha(); aviso('Guardado en Mis cosas, con estas medidas y colores.');
+  const { w, d, h: a, tipo, modo, archivo, ext, c1, c2, partes, tinte, va } = it, de = biblioteca.cosas.find((x) => x.id === it.cosa), c = structuredClone({ id: nuevoId(), nombre: nombreDe(it), modo: tipo === 'propio' ? modo : 'mueble', tipo, archivo, ext, m: [w, d, a], c1, c2, partes, tinte, va, url: de?.url, precio: de?.precio, fotos: de?.fotos, mini: retrata(g) });
+  if (de?.tarea) return aviso('Espera a que Claude lo termine.'); meteCosa(c); if (de?.oculta) olvidaCosa(de.id); it.cosa = c.id; if (it.previo) { delete it.previo; grupo = 'Mis cosas'; } catalogo(); registra(); ficha(); aviso('Guardado en Mis cosas, con estas medidas y colores.');
 }
 function ponCosa(c) {
   const [w, d, a] = c.m, copia = (o) => JSON.parse(JSON.stringify(o));
   if (c.modo === 'mueble') anade(nuevo(c.tipo, 'b', 0, 0, 0, copia({ m: [w, d, a], c1: c.c1, c2: c.c2, nombre: c.nombre, cosa: c.id })));
-  else anade(copia({ id: nuevoId(), tipo: 'propio', modo: c.modo, archivo: c.archivo, ext: c.ext, nombre: c.nombre, planta: 'b', x: 0, y: c.modo === 'cuadro' ? 1.2 : 0, z: 0, rot: 0, w, d, h: a, c1: c.c1, partes: c.partes, tinte: c.tinte, cosa: c.id, espera: c.tarea || c.error ? 'todo' : undefined }));
+  else anade(copia({ id: nuevoId(), tipo: 'propio', modo: c.modo, archivo: c.archivo, ext: c.ext, nombre: c.nombre, planta: 'b', x: 0, y: c.modo === 'cuadro' ? 1.2 : 0, z: 0, rot: 0, w, d, h: a, c1: c.c1, partes: c.partes, tinte: c.tinte, va: c.va, cosa: c.id, espera: c.tarea || c.error ? 'todo' : undefined }));
 }
 
 // ---------- muebles que construye Claude ----------
@@ -515,7 +522,7 @@ async function encarga(c, pedido) {                   // manda el pedido y apunt
 function resuelve() {                                 // los que esperaban a Claude y ya tienen su modelo
   let n = 0; for (const it of estado.items) {
     if (!it.espera) continue; const c = biblioteca.cosas.find((x) => x.id === it.cosa); if (!c || c.tarea || c.error || c.modo !== 'modelo') continue;
-    if (it.espera === 'todo') { [it.w, it.d, it.h] = c.m; it.nombre = c.nombre; } it.modo = 'modelo'; it.archivo = c.archivo; it.ext = c.ext; delete it.espera; n++;
+    if (it.espera === 'cambio') { cambiado(it, c); n++; continue; } if (it.espera === 'todo') { [it.w, it.d, it.h] = c.m; it.nombre = c.nombre; } it.modo = 'modelo'; it.archivo = c.archivo; it.ext = c.ext; delete it.espera; n++;
   } return n;
 }
 function refresca() { if (resuelve()) { foto = JSON.stringify(estado); aplica(); guarda(); } else ficha(); }
@@ -528,7 +535,7 @@ async function mira3D() {
       let n = { error: r.error || 'No ha salido.' };
       if (r.estado === 'hecho') try {
         const m = await leeModelo(await alm.archivo(r.archivo), 'piezas'), s = c.pedido?.medidas || [], total = r.medidas.map((v, i) => s[i] || v);
-        n = { modo: 'modelo', ext: 'piezas', archivo: r.archivo, mini: retrata(m.objeto), m: c.pedido?.cambio ? c.m : total, anterior: c.pedido?.cambio ? c.archivo : undefined, error: undefined, ...(c.sinNombre && { nombre: String(r.nombre || c.nombre).slice(0, 40), sinNombre: undefined }) };
+        n = { modo: 'modelo', ext: 'piezas', archivo: r.archivo, mini: retrata(m.objeto), m: c.oculta ? medidasTras(c, m.medidas) : c.pedido?.cambio ? c.m : total, colores: Object.fromEntries(Object.entries(m.materiales || {}).map(([k, x]) => [k, x.color])), anterior: c.pedido?.cambio && !c.oculta ? c.archivo : undefined, error: undefined, ...(c.sinNombre && { nombre: String(r.nombre || c.nombre).slice(0, 40), sinNombre: undefined }) };
       } catch (e) { console.error(e); n = { error: 'El modelo ha llegado mal. Vuelve a intentarlo.' }; }
       while (gesto) await new Promise((ok) => setTimeout(ok, 300));
       await cambiaBiblio((b) => { const x = b.cosas.find((y) => y.id === c.id); if (x && x.tarea === t) { Object.assign(x, n); delete x.tarea; } });
@@ -538,12 +545,44 @@ async function mira3D() {
   vigila();
 }
 const paraClaude = async (c) => { const k = Math.min(1, 1100 / Math.max(c.width, c.height)), f = document.createElement('canvas'); f.width = Math.max(1, Math.round(c.width * k)); f.height = Math.max(1, Math.round(c.height * k)); const x = f.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, f.width, f.height); x.drawImage(c, 0, 0, f.width, f.height); return alm.subeArchivo(await aBlob(f, 'image/jpeg', .88)); };
-async function retoca(c, it, cambio) {                // Claude ve las fotos, su modelo anterior y cómo ha quedado
-  const m = await leeModelo(await alm.archivo(it.archivo), 'piezas'), vistas = await Promise.all([[.6, .4, 1], [-.9, .5, -.7]].map((d) => paraClaude(retrata(m.objeto, 720, 540, d, 'canvas'))));
-  const antes = it.archivo, pedido = { nombre: c.nombre, medidas: [it.w, it.d, it.h], fotos: [...(c.fotos || []).slice(0, 3), ...vistas], anterior: antes, cambio };
-  if (!await encarga(c, pedido)) throw new Error('No he podido pedírselo a Claude.');
-  for (const x of estado.items) if (x.cosa === c.id && x.archivo === antes) x.espera = 'forma'; registra(); ficha(); aviso('Claude está con el cambio. Te aviso cuando acabe.');
+// Cambiar con palabras un mueble puesto: sale uno nuevo, solo para este. El del menú no se toca, y no entra en Mis cosas hasta que se guarda.
+const MADERAS = /^(centro|centroR|mueblTV|estanteria|mesa|mesaR|taburete|aparador|mesilla|comoda|escritorio|lavabo2?)$/, TELAS_DE = /^(sofa|chaise|butaca|puf|cama|alfombra|cortina)/;
+async function retoca(it, cambio) {
+  const c = biblioteca.cosas.find((x) => x.id === it.cosa), g = mallas.get(it.id).g.clone(true); g.position.set(0, 0, 0); g.rotation.set(0, 0, 0); g.updateMatrixWorld(true);
+  const vistas = await Promise.all([[.6, .4, 1], [-.9, .5, -.7], ...(c?.fotos?.length ? [] : [[0, .15, 1], [1, .2, 0]])].map((d) => paraClaude(retrata(g, 720, 540, d, 'canvas')))), ahora = [it.w, it.d, it.h]; let previo = null, natural = ahora;
+  const base = {}, telas = {}, pon = (k, a) => { base[k] = norma(a).c; if (typeof a === 'object' && a.t !== 'liso') telas[k] = structuredClone(a); };
+  if (it.tipo !== 'propio') {                          // del catálogo: se describe con piezas, con los colores que tenga puestos
+    const T = TIPOS[it.tipo], [a, b] = [norma(it.c1, T.c[0]).c, norma(it.c2, T.c[1]).c], hex = (m) => '#' + m.color.getHexString(), tela = TELAS_DE.test(it.tipo), t2 = new Map();
+    const ac = (x) => typeof x === 'object' ? JSON.stringify(x) : null, quien = (m) => { const u = m.userData.acabado; return u ? (JSON.stringify(u) === ac(it.c1) ? 1 : 2) : hex(m) === a.toLowerCase() && m.metalness < .5 ? 1 : hex(m) === b.toLowerCase() ? 2 : 0; };
+    previo = aPiezas(g, nombreDe(it), ahora, (m) => { const q = quien(m), metal = m.metalness > .5, tipo = m.transparent ? 'vidrio' : metal ? 'metal' : q === 1 ? tela ? 'tela' : MADERAS.test(it.tipo) ? 'madera' : 'plastico' : q === 2 && !/cocina|bajo|isla/.test(it.tipo) ? 'madera' : 'plastico'; if (q) t2.set(q, 1); return { clave: q ? ['principal', 'secundario'][q - 1] : metal ? 'metal' : m.transparent ? 'vidrio' : 'otro', nombre: q ? ['Principal', 'Secundario'][q - 1] : metal ? 'Metal' : m.transparent ? 'Vidrio' : 'Detalles', color: q ? [a, b][q - 1] : hex(m), tipo, fija: !!q }; });
+    if (t2.has(1)) pon('principal', it.c1 || a); if (t2.has(2)) pon('secundario', it.c2 || b);
+  } else if (it.modo === 'modelo' && it.ext === 'piezas') {
+    previo = JSON.parse(await (await alm.archivo(it.archivo)).text()); natural = (await leeModelo(await alm.archivo(it.archivo), 'piezas')).medidas;
+    for (const [k, m] of Object.entries(previo.materiales)) { const a = it.partes?.[k]; if (a) m.color = norma(a).c; pon(k, a || m.color); }
+  }
+  const anterior = previo ? await alm.subeArchivo(new Blob([JSON.stringify(previo)], { type: 'application/json' })) : undefined, estirado = natural.some((v, i) => Math.abs(v - ahora[i]) > .02 * v);
+  const pedido = { nombre: nombreDe(it), medidas: ahora, fotos: [...(c?.fotos || []).slice(0, 3), ...vistas].slice(0, 5), anterior, cambio: cambio + (estirado && previo ? `\n(El modelo está hecho a ${natural.map((v) => +v.toFixed(2)).join(' × ')} m, pero se usa a ${ahora.map((v) => +v.toFixed(2)).join(' × ')} m de ancho, fondo y alto: devuélvelo ya a ese tamaño, salvo lo que pida el cambio.)` : '') };
+  const tarea = await alm.pideMueble(pedido), { w, d, h: alto, x, y, z, rot, planta, id, espera, previo: p0, ...suyo } = structuredClone(it);
+  const n = { id: nuevoId(), oculta: 1, nombre: nombreDe(it), deNombre: nombreDe(it), sinNombre: true, modo: 'modelo', m: ahora, natural: estirado ? natural : undefined, base, telas, fotos: c?.fotos, mini: retrata(g), va: esPared(it) ? 'pared' : esTecho(it) ? 'techo' : undefined, pedido, tarea };
+  if (!await cambiaBiblio((q) => { if (!q.cosas.some((u) => u.id === n.id)) q.cosas.unshift(structuredClone(n)); })) throw new Error('No se ha podido guardar.');
+  const vivo = item(id); if (!vivo) return; vivo.previo = p0 || { ...suyo, w, d, h: alto }; vivo.cosa = n.id; vivo.espera = 'cambio'; vigila(); registra(); ficha(); aviso('Claude está con el cambio. Te aviso cuando acabe.');
 }
+// lo que mide el resultado; si el modelo estaba estirado y Claude lo ha devuelto sin estirar, se estira igual
+const medidasTras = (c, m) => (c.natural && m.every((v, i) => Math.abs(v - c.natural[i]) < .02 * v) ? c.m : m).map((v) => +Math.min(12, Math.max(.005, v)).toFixed(4));
+function encaja(it, w, d, a) {                        // cambia de medidas sin despegarse de la pared o del techo
+  if (esPared(it)) { const r = it.rot * Math.PI / 180, k = (d - it.d) / 2; it.x = +(it.x + Math.sin(r) * k).toFixed(3); it.z = +(it.z + Math.cos(r) * k).toFixed(3); } else if (esTecho(it)) it.y = +(plano.alto[it.planta] - a).toFixed(3);
+  Object.assign(it, { w, d, h: a });
+}
+function cambiado(it, c) {
+  const va = c.va, partes = {}; encaja(it, ...c.m); for (const k of ['c1', 'c2', 'tinte', 'partes', 'espera']) delete it[k];
+  for (const [k, a] of Object.entries(c.telas || {})) if (c.colores?.[k]?.toLowerCase() === c.base[k].toLowerCase()) partes[k] = a;      // los patrones que no ha tocado se quedan
+  Object.assign(it, { tipo: 'propio', modo: 'modelo', archivo: c.archivo, ext: c.ext, nombre: c.nombre === c.deNombre ? c.nombre + ' (cambiado)' : c.nombre }, va && { va }, Object.keys(partes).length && { partes });
+}
+function comoAntes(it) {
+  const p = structuredClone(it.previo), c = biblioteca.cosas.find((x) => x.id === it.cosa), { w, d, h: a, ...r } = p; if (it.tipo === 'propio' || esPared(it) || esTecho(it)) encaja(it, w, d, a);
+  for (const k of ['c1', 'c2', 'tinte', 'partes', 'espera', 'previo', 'va', 'archivo', 'ext', 'modo', 'nombre', 'cosa']) delete it[k]; Object.assign(it, r, { w, d, h: a }); if (c?.oculta && !estado.items.some((x) => x.cosa === c.id)) olvidaCosa(c.id); aplica(); registra();
+}
+const olvidaCosa = (id) => cambiaBiblio((b) => { b.cosas = b.cosas.filter((x) => x.id !== id); });
 function vuelve(c, it) { const de = c.archivo, a = c.anterior; cambiaBiblio((b) => { const x = b.cosas.find((y) => y.id === c.id); if (x && x.archivo === de) { x.archivo = a; x.anterior = de; } }); for (const x of estado.items) if (x.cosa === it.cosa && x.archivo === de) { x.archivo = a; delete x.espera; } aplica(); registra(); }
 
 // ---------- traer algo: enlace, foto o modelo ----------
@@ -708,7 +747,7 @@ function ver(v) {
   else { const y = v === 'p' ? COTA.p : 0, d = v === vista.ver ? 0 : y - (vista.ver === 'p' ? COTA.p : 0); orbita.target.y += d; camara.position.y += d; }
   vista.ver = v; barra(); visibles(); if (sel && sel.que !== 'mueble') elige(null); else marca(); guardaVista();
 }
-function barra() { document.querySelectorAll('#plantas button').forEach((b) => { const s = !sola() && b.dataset.v === (vista.andando ? mira.pl : vista.ver); b.className = s ? 'si' : ''; b.setAttribute('aria-pressed', String(s)); }); $('#pasear').setAttribute('aria-pressed', String(vista.andando)); $('#corte').value = vista.corte; $('#corte').disabled = vista.ver === 'todo'; $('#nombres').setAttribute('aria-pressed', String(vista.nombres)); $('#habitacion').value = vista.hab || ''; $('#habitacion').classList.toggle('si', !!vista.hab); $('#toda').hidden = !vista.hab || vista.andando; $('#vaciar').textContent = sola() ? 'Vaciar esta' : 'Vaciar'; }
+function barra() { document.querySelectorAll('#plantas button').forEach((b) => { const s = !sola() && b.dataset.v === (vista.andando ? mira.pl : vista.ver); b.className = s ? 'si' : ''; b.setAttribute('aria-pressed', String(s)); }); $('#conFoto').setAttribute('aria-pressed', String(conFoto)); $('#guardaFoto').hidden = !conFoto; $('#pasear').setAttribute('aria-pressed', String(vista.andando)); $('#corte').value = vista.corte; $('#corte').disabled = vista.ver === 'todo'; $('#nombres').setAttribute('aria-pressed', String(vista.nombres)); $('#habitacion').value = vista.hab || ''; $('#habitacion').classList.toggle('si', !!vista.hab); $('#toda').hidden = !vista.hab || vista.andando; $('#vaciar').textContent = sola() ? 'Vaciar esta' : 'Vaciar'; }
 $('#habitacion').append(h('option', { value: '' }, 'Toda la casa'), ...[['b', 'Planta baja'], ['p', 'Primera']].map(([pl, t]) => h('optgroup', { label: t }, HABS.filter((r) => r.planta === pl).map((r) => h('option', { value: r.id }, r.nombre)))));
 $('#habitacion').onchange = (e) => { aisla(e.target.value); e.target.blur(); }; $('#toda').onclick = () => aisla(null);
 document.querySelectorAll('#plantas button').forEach((b) => { b.onclick = () => ver(b.dataset.v); });
@@ -719,7 +758,7 @@ orbita.addEventListener('end', () => guardaVista());
 function mirar() { camara.rotation.order = 'YXZ'; camara.rotation.set(mira.b, mira.a, 0); pinta(); }
 function teletransporta(pl) { mira.pl = pl; const [x, z, a] = pl === 'b' ? [.3, 6.6, .45] : [-.2, 1.2, .1]; camara.position.set(x, COTA[pl] + 1.6, z); if (vista.hab && habs[vista.hab].planta === pl) { const [q, w] = centroHab(habs[vista.hab]); if (libre(pl, q, w)) camara.position.set(q, COTA[pl] + 1.6, w); } mira.a = a; mira.b = -.08; mirar(); }
 function pasea(si, v) {
-  vista.andando = si; document.body.classList.toggle('andando', si); $('#mando').hidden = !si || !movil; orbita.enabled = !si;
+  if (!si) sinProbar(); $('#fotos').hidden = !si; vista.andando = si; document.body.classList.toggle('andando', si); $('#mando').hidden = !si || !movil; orbita.enabled = !si;
   if (si) { orbGuardada = camOrb(); camara.fov = innerWidth < innerHeight ? 82 : 66; teletransporta(vista.ver === 'p' ? 'p' : 'b'); aviso(movil ? 'Desliza para mirar y usa el mando para andar.' : 'Arrastra para mirar. Anda con las flechas o W A S D.'); }
   else { camara.fov = 38; const o = orbGuardada; orbGuardada = null; camara.position.fromArray(o.p); orbita.target.fromArray(o.o); orbita.update(); if (v) { vista.ver = v; centra(); } }
   encuadra(); camara.updateProjectionMatrix(); elige(null); barra(); visibles(); 
@@ -759,6 +798,43 @@ $('#deshacer').onclick = () => va(pasado, futuro); $('#rehacer').onclick = () =>
 $('#abrirCatalogo').onclick = () => { elige(null); document.body.classList.toggle('catalogo'); };
 lienzo.addEventListener('pointerdown', () => document.body.classList.remove('catalogo'));
 
+// ---------- la foto del paseo ----------
+let foto3 = null, quieto = 0, firmaF = '', opacF = 0, hechasF = 0, ocupadoF = false, vistaF = 0; const MAXF = movil ? 260 : 700, PUNTOS = movil ? 420000 : 1100000;
+const nota = (k, v) => { try { return v === undefined ? localStorage.getItem(k) : localStorage.setItem(k, v); } catch { return null; } };
+let conFoto = nota('lepola-foto') !== 'no' && nota('lepola-foto') !== 'probando';      // «probando»: la última vez se quedó a medias (aparato sin fuerza)
+const dice = (x, lista3) => { $('#estadoFoto').textContent = conFoto ? x : ''; $('#guardaFoto').disabled = !lista3; };
+$('#conFoto').onclick = () => { conFoto = !conFoto; nota('lepola-foto', conFoto ? 'si' : 'no'); barra(); dice(''); pinta(); };
+// si se sale a tiempo no es que el aparato no pueda: solo queda «probando» si la página se cae
+const sinProbar = () => { if (nota('lepola-foto') === 'probando') nota('lepola-foto', 'si'); }; addEventListener('pagehide', sinProbar);
+function revela(dt) {
+  quieto += dt; if (quieto < .3 || ocupadoF) return;
+  const { version, ...e } = estado, firma = JSON.stringify(e) + cambiosFoto + escena.uuid;
+  if (!foto3 || firma !== firmaF) {                   // la casa ha cambiado: se prepara otra vez
+    ocupadoF = true; dice('Preparando la foto…'); requestAnimationFrame(() => setTimeout(() => {
+      try {
+        if (!vista.andando) return; if (nota('lepola-foto') !== 'si') nota('lepola-foto', 'probando');
+        foto3 ||= Object.assign(new Foto(render), { ligero: movil }); foto3.e?.userData.libera(); casa.raiz.updateMatrixWorld(true); capaMuebles.updateMatrixWorld(true);
+        foto3.escena(escenaFoto(casa, capaMuebles, (o) => { for (; o; o = o.parent) if (o.userData.pick === 'mueble') return item(o.userData.id); }), camara); firmaF = firma; opacF = 0; hechasF = 0; vistaF = 1;
+      } catch (x) { console.warn(x); conFoto = false; nota('lepola-foto', 'no'); barra(); aviso('Este aparato no puede hacer la foto realista.'); } finally { ocupadoF = false; }
+    }, 30)); return;
+  }
+  if (quieto - dt < .3 && !vistaF) { foto3.mueve(camara); opacF = 0; hechasF = 0; } vistaF = 0;
+  if (hechasF >= MAXF) return;
+  foto3.ritmo(dt, PUNTOS); const n = foto3.avanza(camara); if (foto3.compilando) return dice('Preparando la foto…');
+  if (n >= 1 && nota('lepola-foto') === 'probando') nota('lepola-foto', 'si');
+  dice(n >= MAXF ? 'Foto lista' : `Revelando la foto… ${Math.min(99, Math.round(100 * Math.sqrt(n / MAXF)))} %`, n >= 8);
+  if (n < 4) return; const cada = n < 30 ? 1 : n < 120 ? 5 : 20; if (opacF >= 1 && Math.floor(n / cada) === Math.floor(hechasF / cada) && n < MAXF) return;
+  opacF = Math.min(1, opacF + dt / .5); hechasF = n; dibujaFoto();
+}
+function dibujaFoto() {
+  if (opacF < 1) render.render(escena, camara); foto3.dibuja(opacF);
+  if (marco.visible) { const a = render.autoClear; render.autoClear = false; soloMarco.add(marco); render.render(soloMarco, camara); escena.add(marco); render.autoClear = a; }
+}
+const soloMarco = new THREE.Scene();
+$('#guardaFoto').onclick = () => {
+  if (!foto3 || !hechasF) return; foto3.dibuja(1); lienzo.toBlob((b) => { const a = h('a', { href: URL.createObjectURL(b), download: `lepola8-${new Date().toISOString().slice(0, 16).replace(/[T:]/g, '-')}.jpg` }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }, 'image/jpeg', .94);
+};
+
 // ---------- rótulos ----------
 const rotulos = HABS.map((r) => {
   const e = h('div', {}, r.nombre, h('small', {}, r.area.toFixed(1).replace('.', ',') + ' m²')); $('#rotulos').append(e); const [x, z] = centroHab(r);
@@ -775,7 +851,7 @@ function pintaRotulos() {
 function tamano() { render.setSize(innerWidth, innerHeight, false); camara.aspect = innerWidth / innerHeight; encuadra(); camara.updateProjectionMatrix(); marco.material.resolution.set(innerWidth, innerHeight); pinta(); }
 addEventListener('resize', tamano); tamano();
 let antes = 0;
-function bucle(t) { requestAnimationFrame(bucle); const dt = Math.min(.05, (t - antes) / 1000); antes = t; if (vista.andando) anda(dt); else orbita.update(); if (sucio) { sucio = false; render.render(escena, camara); pintaRotulos(); } }
+function bucle(t) { requestAnimationFrame(bucle); const real = (t - antes) / 1000, dt = Math.min(.05, real); antes = t; if (vista.andando) anda(dt); else orbita.update(); if (sucio) { sucio = false; quieto = vistaF = 0; render.render(escena, camara); pintaRotulos(); if (vista.andando) dice(''); } else if (vista.andando && conFoto && !gesto && lista) revela(real); }
 (async () => {
   try {
     alm = await abrirAlmacen(); const [d, b, v, a] = await Promise.all([alm.lee('actual'), alm.lee('biblioteca'), alm.lee('vista'), alm.ajustes().catch(() => ({}))]);

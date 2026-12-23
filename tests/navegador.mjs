@@ -20,7 +20,7 @@ if (conTienda) await writeFile(join(dir, 'foto.png'), Buffer.from(await conTiend
 const srv = spawn('python3', ['-u', conTienda ? 'tests/tienda_falsa.py' : 'server/lepola_server.py'], { cwd: raiz, env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1', LEPOLA_BUZON: buzon, LEPOLA_SIN_SESION: '1', LEPOLA_DIR: dir, LEPOLA_PORT: '0' } });
 const url = await new Promise((ok, mal) => { srv.stdout.once('data', (d) => ok(String(d).trim())); srv.once('exit', mal); });
 const errores = [];
-const abre = async (o = {}) => { const c = await nav.newContext({ viewport: { width: 1360, height: 850 }, ...o }), p = await c.newPage(); p.setDefaultTimeout(20000); p.on('pageerror', (e) => errores.push(e.message)); p.on('console', (m) => { if (m.type() === 'error' && !/400|404|409/.test(m.text())) errores.push(m.text()); }); await p.goto(url); await p.waitForSelector('#lista img', { state: 'attached' }); return p; };
+const abre = async ({ conFoto, ...o } = {}) => { const c = await nav.newContext({ viewport: { width: 1360, height: 850 }, ...o }), p = await c.newPage(); if (!conFoto) await p.addInitScript(() => localStorage.setItem('lepola-foto', 'no')); p.setDefaultTimeout(20000); p.on('pageerror', (e) => errores.push(e.message)); p.on('console', (m) => { if (m.type() === 'error' && !/400|404|409/.test(m.text())) errores.push(m.text()); }); await p.goto(url); await p.waitForSelector('#lista img', { state: 'attached' }); return p; };
 const foto = async (p, n) => { if (process.env.CAPTURAS) { await p.waitForTimeout(400); await p.screenshot({ path: join(process.env.CAPTURAS, n + '.png') }); } };
 const guardado = async (p) => { await p.waitForTimeout(150); await p.waitForFunction(() => document.querySelector('#guardado').textContent === 'Guardado'); };
 const doc = async () => (await (await fetch(url + 'api/doc/actual')).json()).datos.estado;
@@ -44,7 +44,7 @@ PARTES.push(async ({ dir, abre, foto, guardado, doc }) => {
   await p.click('#ficha [title="Salvia"]'); await guardado(p);
   e = await doc(); assert.deepEqual(Object.values(e.paredes), [{ t: 'liso', c: '#a9b7a0' }]);
   await p.click('#ficha button:text-is("Habitación")'); await p.click('#ficha [title="Terracota"]'); await guardado(p);
-  e = await doc(); assert.equal(Object.keys(e.paredes).length, 7); await foto(p, 'pared'); paso('pintar una pared y luego la habitación entera');
+  e = await doc(); assert.equal(Object.keys(e.paredes).length, 8); await foto(p, 'pared'); paso('pintar una pared y luego la habitación entera');
   await p.click('#deshacer'); await guardado(p); assert.equal(Object.keys((await doc()).paredes).length, 1); await p.click('#rehacer'); paso('deshacer y rehacer');
 
   // mover la mesa del salón arrastrándola
@@ -156,6 +156,21 @@ PARTES.push(async ({ dir, abre, foto, guardado, doc }) => {
   // al volver sigue aislada; y se sale con el botón
   await p.waitForTimeout(1200); const q = await abre(); assert.equal(await q.inputValue('#habitacion'), 'salon'); await q.click('#toda'); assert.equal(await q.inputValue('#habitacion'), ''); assert.equal(await q.isHidden('#toda'), true); await foto(q, 'otra-vez-entera'); await q.click('#pasear'); await q.click('[data-v=p]'); await q.click('#pasear'); paso('volver a toda la casa');
 });
+PARTES.push(async ({ abre, foto, guardado, doc }) => {
+  // el muro entre el despacho y el vacío del salón es opaco, y se puede subir hasta el techo
+  const p = await abre(); await toque(p, guardado); await p.selectOption('#habitacion', 'despacho'); await p.waitForTimeout(500); await foto(p, 'murete'); let ok = false;
+  for (let x = 860; x < 1200 && !ok; x += 15) { await p.mouse.click(x, 420); ok = /^Muro del despacho/.test(await p.textContent('#ficha h2').catch(() => '')); } assert.ok(ok, 'muro');
+  await p.click('#ficha button:text-is("Hasta el techo")'); await p.click('#ficha [title="Salvia"]'); await guardado(p); let e = await doc(); assert.equal(e.comunes.murete, 'alto'); assert.deepEqual(Object.keys(e.paredes), ['despacho-6']); await foto(p, 'muro-alto');
+  await p.click('#ficha button:text-is("Murete de 1 m")'); await guardado(p); assert.equal((await doc()).comunes.murete, undefined); await p.click('#toda'); await p.click('[data-v=p]'); await p.waitForTimeout(300); await foto(p, 'murete-primera'); paso('muro opaco entre el despacho y el salón');
+});
+const FOTO = (async ({ abre, foto }) => {
+  // pasear con la foto realista: se revela sola y se puede guardar
+  const p = await abre({ conFoto: 1, viewport: { width: 330, height: 260 } }); await p.evaluate(() => document.querySelector('#pasear').click());
+  await p.waitForFunction(() => localStorage.getItem('lepola-foto') === 'probando', null, { timeout: 60000 }); await p.evaluate(() => document.querySelector('#pasear').click()); assert.equal(await p.evaluate(() => localStorage.getItem('lepola-foto')), 'si'); await p.evaluate(() => document.querySelector('#pasear').click());
+  await p.waitForFunction(() => !document.querySelector('#guardaFoto').disabled, null, { timeout: 100000 }); assert.match(await p.textContent('#estadoFoto'), /Revelando la foto… \d+ %/); assert.equal(await p.evaluate(() => localStorage.getItem('lepola-foto')), 'si');
+  const [d] = await Promise.all([p.waitForEvent('download'), p.evaluate(() => document.querySelector('#guardaFoto').click())]); assert.match(d.suggestedFilename(), /^lepola8-.*\.jpg$/);
+  await p.evaluate(() => document.querySelector('#conFoto').click()); assert.equal(await p.textContent('#estadoFoto'), ''); await p.evaluate(() => document.querySelector('#pasear').click()); assert.equal(await p.isHidden('#fotos'), true); paso('foto realista en el paseo');
+});
 const TIENDA = async ({ dir, url, abre, foto, guardado, doc }) => {
   const p = await abre(), listo = () => p.waitForFunction(() => /Claude ha terminado/.test(document.querySelector('#aviso').textContent)); let e;
   await p.click('#subir'); await p.fill('dialog input[type=url]', 'tienda.example/cerrada'); await p.keyboard.press('Enter'); await p.waitForFunction(() => /no deja leer/.test(document.querySelector('dialog .fallo')?.textContent)); await foto(p, 'enlace');
@@ -164,8 +179,16 @@ const TIENDA = async ({ dir, url, abre, foto, guardado, doc }) => {
   await p.click('dialog button:text-is("Que lo construya Claude")'); await p.waitForSelector('dialog', { state: 'hidden' }); await p.waitForSelector('#ficha .claude'); await listo(); await guardado(p);
   e = (await doc()).items.at(-1); assert.deepEqual([e.modo, e.ext, e.w, e.d, e.h, e.espera, e.nombre], ['modelo', 'piezas', .8, .75, .9, undefined, 'Butaca Olmo']); paso('un enlace se convierte en un mueble 3D');
   assert.equal(await p.getAttribute('.tienda a', 'href'), 'https://tienda.example/butaca'); await p.click('#ficha summary:has-text("Tapicería")'); await p.locator('#ficha details[open] [title="Salvia"]').first().click(); await guardado(p); assert.deepEqual((await doc()).items.at(-1).partes, { tela: '#a9b7a0' }); await foto(p, 'partes'); paso('cambiar el color de cada parte');
-  const viejo = e.archivo; await p.fill('#ficha textarea', 'Más alta'); await p.click('#ficha button:text-is("Pedir cambio")'); await p.waitForFunction((v) => fetch('api/doc/actual').then((r) => r.json()).then((d) => d.datos.estado.items.at(-1).archivo !== v && !d.datos.estado.items.at(-1).espera), viejo, { polling: 500 });
-  await p.click('#ficha button:text-is("Modelo anterior")'); await guardado(p); assert.equal((await doc()).items.at(-1).archivo, viejo); paso('pedir un cambio y volver al anterior');
+  // cambiar con palabras un mueble tuyo: sale otro, y el de Mis cosas no se toca
+  const biblio = async () => (await (await fetch(url + 'api/doc/biblioteca')).json()).datos, espera = async (v) => { for (let i = 0; i < 60; i++) { const x = (await doc()).items.find((y) => y.id === v.id); if (x && x.archivo !== v.archivo && !x.espera) return; await p.waitForTimeout(400); } throw new Error('Claude no ha terminado'); };
+  const cambia = async (t) => { await p.fill('#ficha textarea', t); await p.click('#ficha button:text-is("Que lo cambie Claude")'); };
+  let v = (await doc()).items.at(-1), de = (await biblio()).cosas; await cambia('Más alta'); await espera(v); e = (await doc()).items.at(-1); assert.deepEqual([e.h, e.previo.archivo, e.previo.h], [1.1, v.archivo, .9]); assert.deepEqual((await biblio()).cosas.filter((c) => !c.oculta), de); await foto(p, 'cambiado');
+  await p.click('#ficha button:text-is("Dejarlo como estaba")'); await guardado(p); e = (await doc()).items.at(-1); assert.deepEqual(e, v); await p.waitForTimeout(400); assert.deepEqual((await biblio()).cosas, de); paso('cambiar un mueble con palabras y dejarlo como estaba');
+  // y uno del catálogo: se guarda como mueble nuevo
+  await p.keyboard.press('Escape'); await p.click('#grupos button:text-is("Salón")'); await p.click('.poner:has-text("Sofá 2 plazas")'); await guardado(p); v = (await doc()).items.at(-1); await cambia('De terciopelo verde'); await p.waitForSelector('#ficha .claude:has-text("Claude está con el cambio")'); assert.equal((await doc()).items.at(-1).tipo, 'sofa2'); await espera({ id: v.id }); await p.waitForSelector('#ficha button:text-is("Guardar")');
+  assert.deepEqual((await biblio()).cosas.filter((c) => !c.oculta), de); await foto(p, 'cambiado-catalogo'); await p.fill('#ficha .claude input', 'Sofá verde'); await p.click('#ficha button:text-is("Guardar")'); await p.waitForSelector('.poner:has-text("Sofá verde")'); await guardado(p); await p.waitForTimeout(400);
+  e = (await doc()).items.at(-1); const cs = (await biblio()).cosas; assert.equal(cs.length, de.length + 1); assert.ok(!cs.some((c) => c.oculta)); assert.deepEqual([e.tipo, e.nombre, e.cosa, e.previo, e.id, e.x, e.z], ['propio', 'Sofá verde', cs[0].id, undefined, v.id, v.x, v.z]);
+  await p.keyboard.press('Escape'); await p.click('#grupos button:text-is("Salón")'); await p.click('.poner:has-text("Sofá 2 plazas")'); await guardado(p); assert.deepEqual([(await doc()).items.at(-1).tipo, (await doc()).items.at(-1).c1], ['sofa2', v.c1]); paso('cambiar uno del catálogo y guardarlo como mueble nuevo');
   // con palabras
   await p.keyboard.press('Escape'); await p.evaluate(() => { document.querySelector('#aviso').textContent = ''; }); await p.click('#subir'); await p.click('dialog button:text-is("Describirlo con palabras")'); await p.fill('dialog textarea', 'Una butaca morada con patas de madera'); await p.locator('dialog input[type=number]').first().fill('90'); await foto(p, 'describir'); await p.click('dialog button:text-is("Que lo construya Claude")'); await p.waitForSelector('dialog', { state: 'hidden' }); await foto(p, 'cartel'); await listo(); await guardado(p);
   e = (await doc()).items.at(-1); assert.deepEqual([e.modo, e.ext, e.w, e.nombre, e.espera], ['modelo', 'piezas', .9, 'Butaca', undefined]); paso('un mueble descrito con palabras');
@@ -177,6 +200,8 @@ const sofa = async () => { const p = await nav.newPage(), b = await p.evaluate((
 
 // de pocos en pocos: cada página dibuja en 3D sin tarjeta gráfica y todas a la vez se quedan sin tiempo. SOLO=7 lanza un bloque
 const cola = [...PARTES.map((f) => () => bloque(f)), () => bloque(TIENDA, sofa)].filter((_, i) => !process.env.SOLO || process.env.SOLO.split(',').includes(String(i))), r = [];
-await Promise.all(Array.from({ length: Math.max(2, cpus().length) }, async () => { while (cola.length) r.push(...await Promise.allSettled([cola.shift()()])); })); await nav.close();
+await Promise.all(Array.from({ length: Math.max(2, cpus().length) }, async () => { while (cola.length) r.push(...await Promise.allSettled([cola.shift()()])); }));
+if (!process.env.SOLO || process.env.SOLO.split(',').includes('foto')) r.push(...await Promise.allSettled([bloque(FOTO)]));     // la foto usa todo el procesador: va sola
+await nav.close();
 for (const x of r) if (x.status === 'rejected') { console.error(x.reason); process.exitCode = 1; }
 console.log(process.exitCode ? 'HAY FALLOS' : 'Todo bien, sin errores en la consola');

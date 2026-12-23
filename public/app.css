@@ -67,6 +67,9 @@ input[type=range] { accent-color:var(--azul); width:100%; }
 .marca input { width:18px; height:18px; accent-color:var(--azul); }
 #vista { position:fixed; left:50%; transform:translateX(-50%); bottom:calc(12px + env(safe-area-inset-bottom)); display:flex; gap:8px; align-items:center; background:var(--papel); border-radius:var(--r); box-shadow:var(--sombra); padding:6px 8px 6px 14px; }
 #vista input { width:110px; }
+#fotos { position:fixed; left:50%; transform:translateX(-50%); bottom:calc(12px + env(safe-area-inset-bottom)); display:flex; gap:10px; align-items:center; background:var(--papel); border-radius:var(--r); box-shadow:var(--sombra); padding:6px 8px; }
+#estadoFoto { color:var(--suave); font-size:13px; font-variant-numeric:tabular-nums; min-width:160px; white-space:nowrap; }
+#estadoFoto:empty { display:none; }
 #abrirCatalogo { display:none; }
 #mando { position:fixed; right:28px; bottom:calc(84px + env(safe-area-inset-bottom)); width:112px; height:112px; border-radius:50%; background:rgba(255,255,255,.6); border:1px solid var(--raya); touch-action:none; }
 #mando i { position:absolute; left:34px; top:34px; width:44px; height:44px; border-radius:50%; background:var(--azul); pointer-events:none; }
@@ -145,6 +148,8 @@ summary i { display:inline-block; width:16px; height:16px; border-radius:5px; bo
   #ficha { top:auto; left:0; right:0; bottom:0; width:auto; max-height:42dvh; border-radius:16px 16px 0 0; z-index:2; right:0; padding-bottom:calc(14px + env(safe-area-inset-bottom)); }
   .colores { grid-template-columns:repeat(9,minmax(0,1fr)); }
   #vista { left:auto; right:12px; transform:none; padding:4px 6px; }
+  #fotos { left:auto; right:12px; transform:none; max-width:calc(100vw - 172px); flex-wrap:wrap; justify-content:flex-end; gap:6px; } #estadoFoto { min-width:0; font-size:12px; white-space:normal; }
   #vista label,#centrar { display:none; } #vista input { width:80px; }
 }
 @media (prefers-reduced-motion:reduce) { * { transition:none !important; } }
+#ficha .claude .campo { display:block; margin:8px 0; font-size:12px; color:var(--suave); }

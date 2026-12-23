@@ -7,6 +7,8 @@ La casa en 3D para decidir colores y muebles: pintar cada pared, cambiar suelos,
 - `server/lepola_server.py`: sirve la página y guarda los datos. Solo librería estándar de Python.
 - `server/tienda.py`: lee la página de un producto (nombre, precio, medidas, fotos). Solo sale a direcciones públicas.
 - `server/claude.py`: encarga los muebles 3D a Claude dejando una petición en `LEPOLA_BUZON`; el bot del servidor la recoge y deja la respuesta. Claude no tiene herramientas: devuelve una lista de piezas (JSON) que `src/piezas.js` convierte en geometría. Sin buzón, la opción no aparece.
+- `src/foto.js`: el paseo como una foto. Al pararse, `three-gpu-pathtracer` traza la luz en el navegador, se limpia el ruido y se revela. La versión 0.0.28 es la última que funciona con WebGL; las siguientes exigen WebGPU.
+- Cambiar un mueble con palabras crea una cosa `oculta` en la biblioteca; al guardar pasa a Mis cosas y al descartar se borra. El mueble puesto recuerda cómo era en `previo`.
 - `src/acabados.js`: colores, materiales, juntas y patrones. `src/patron.js`: recortar una baldosa de una foto.
 - `npm run dev`: abre la casa en local sin código de acceso. `npm test`: pruebas del servidor y de navegador.
 - `dist/lepola8.html`: la misma web en un solo fichero, que guarda en el navegador. No se sube.
@@ -15,4 +17,4 @@ Se publica en `/lepola8/`, detrás del mismo código de acceso que el resto del 
 
 ## Lo que el plano no dice y se ha supuesto
 
-Alturas de alféizares y dinteles de las ventanas, grosor del forjado (30 cm), número de peldaños y tipo de barandilla. Las ventanas se ajustan en `HUECOS`, dentro de `tools/plano.py`.
+Alturas de alféizares y dinteles de las ventanas, grosor del forjado (30 cm), número de peldaños y tipo de barandilla. El muro entre el despacho y el vacío del salón es opaco y se supone de 1 m (en el plano va dibujado en hueco); en la web se puede subir hasta el techo. Las ventanas se ajustan en `HUECOS`, dentro de `tools/plano.py`.

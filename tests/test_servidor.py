@@ -178,6 +178,10 @@ class Pruebas(unittest.TestCase):
         t2 = self.orden("muebles", fotos=[a], anterior=r["archivo"], cambio="Más alta")[1]["id"]
         (self.buzon / "respuestas" / f"{t2}.json").write_text(json.dumps({"ok": True, "texto": '{"piezas": "no"}'}))
         self.assertEqual(mira(t2)["estado"], "error")
+        # cambiar con palabras un mueble que no tiene modelo de piezas: bastan las imágenes de cómo es
+        t4 = self.orden("muebles", fotos=[a], cambio="De terciopelo verde")[1]["id"]
+        d4 = json.loads((self.buzon / "peticiones" / f"{t4}.json").read_text()); self.assertTrue(d4["texto"].endswith("De terciopelo verde")); self.assertEqual(len(d4["imagenes"]), 1)
+        self.assertNotEqual(self.orden("muebles", cambio="Verde")[0], 200)
         self.assertEqual(mira("0" * 32)["estado"], "error"); self.assertEqual(self.pide("api/muebles/../x")[0], 404)
 
 

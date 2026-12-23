@@ -16,7 +16,7 @@ export const nombreMaterial = (k, m) => String(m?.nombre || k).slice(0, 30);
 function material(k, m) {
   const { brillo, ...o } = TIPO[m?.tipo] || { roughness: .8 }, color = /^#[0-9a-f]{6}$/i.test(m?.color) ? m.color : '#bbbbbb';
   const x = new (o.sheen ? THREE.MeshPhysicalMaterial : THREE.MeshStandardMaterial)({ color, side: THREE.DoubleSide, ...o }); if (o.sheen) x.sheenColor.set(color).lerp(new THREE.Color('#fff'), .3);
-  if (brillo) { x.emissive.set('#ffdca8'); x.emissiveIntensity = brillo; } x.name = k; return x;
+  if (brillo) { x.emissive.set('#ffdca8'); x.emissiveIntensity = brillo; } x.name = k; x.userData.tipo = Object.hasOwn(TIPO, m?.tipo) ? m.tipo : 'plastico'; return x;
 }
 function cojin(w, h, d, panza) {                      // superelipsoide aplastado: esquinas blandas y centro hinchado
   const g = new THREE.BoxGeometry(2, 2, 2, 14, 6, 14), p = g.attributes.position;
@@ -60,9 +60,25 @@ export function construyePiezas(m) {
     const veces = Array.isArray(p.repite) ? Math.round(n(p.repite[0], 1, 1, 60)) : 1, d = tri(p.repite?.[1], [0, 0, 0]), ejes = [[1, 1]]; if (/x/.test(p.espejo)) ejes.push([-1, 1]); if (/z/.test(p.espejo)) ejes.push(...ejes.map(([x]) => [x, -1]));
     for (let i = 0; i < veces; i++) for (const [sx, sz] of ejes) {
       if (++total > 1500) return g;
-      const o = new THREE.Mesh(geo, mat); o.position.set(...pos.map((v, j) => v + d[j] * i)); o.rotation.set(...rot);
+      const o = new THREE.Mesh(geo, mat); if (p.e) o.scale.set(...tri(p.e, [1, 1, 1], .001, 1000)); o.position.set(...pos.map((v, j) => v + d[j] * i)); o.rotation.set(...rot);
       if (sx * sz === 1 && sx === 1) g.add(o); else { const e = new THREE.Group(); e.scale.set(sx, 1, sz); e.add(o); g.add(e); }
     }
   }
   return g;
+}
+
+/** Al revés: describe como piezas un mueble del catálogo, para que Claude parta de él. nombreDe(material) -> { clave, nombre, tipo }. */
+export function aPiezas(g, nombre, medidas, nombraMat) {
+  g.updateMatrixWorld(true); const materiales = {}, claves = new Map(), piezas = [], r = (v) => +v.toFixed(4), inv = g.matrixWorld.clone().invert(), p = new V(), q = new THREE.Quaternion(), s = new V(), M = new THREE.Matrix4();
+  g.traverse((o) => {
+    if (!o.isMesh) return; const m = [].concat(o.material)[0], geo = o.geometry, a = geo.parameters || {};
+    if (!claves.has(m)) { const d = nombraMat(m), mismo = Object.entries(materiales).find(([, x]) => x.color === d.color && x.tipo === d.tipo && !d.fija); if (mismo) claves.set(m, mismo[0]); else { let k = d.clave; for (let i = 2; materiales[k]; i++) k = d.clave + i; materiales[k] = { nombre: d.nombre, color: d.color, tipo: d.tipo }; claves.set(m, k); } }
+    M.multiplyMatrices(inv, o.matrixWorld).decompose(p, q, s); const e = new THREE.Euler().setFromQuaternion(q), x = { m: claves.get(m) }; let c = null;
+    if (geo.type === 'BoxGeometry' || geo.type === 'RoundedBoxGeometry') Object.assign(x, { f: 'caja', t: [a.width * s.x, a.height * s.y, a.depth * s.z].map(r) }, a.radius && { radio: r(a.radius) });
+    else if (geo.type === 'CylinderGeometry') { const k = Math.abs(s.x - s.z) < 1e-4; Object.assign(x, { f: 'cilindro', r1: r(a.radiusTop * (k ? s.x : 1)), r2: r(a.radiusBottom * (k ? s.x : 1)), h: r(a.height * s.y) }, !k && { e: [s.x, 1, s.z].map(r) }); }
+    else if (geo.type === 'TorusGeometry') Object.assign(x, { f: 'aro', R: r(a.radius * s.x), grosor: r(a.tube * s.x), arco: r(a.arc * 180 / Math.PI) });
+    else { geo.computeBoundingBox(); const b = geo.boundingBox, t = b.getSize(new V()).multiply(s); c = b.getCenter(new V()).multiply(s).applyQuaternion(q); Object.assign(x, { f: geo.type === 'SphereGeometry' ? 'esfera' : 'caja', t: [t.x, t.y, t.z].map((v) => r(Math.max(.002, v))) }); }
+    if (c) p.add(c); x.p = [p.x, p.y, p.z].map(r); const giro = [e.x, e.y, e.z].map((v) => +(v * 180 / Math.PI).toFixed(1)); if (giro.some(Boolean)) x.r = giro; piezas.push(x);
+  });
+  return { nombre, medidas: medidas.map(r), materiales, piezas };
 }

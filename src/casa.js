@@ -118,11 +118,15 @@ export function crearCasa() {
     for (const h of D.huecos) capas.huecos.push(malla(geoPlana([h.a, [h.b[0], h.a[1]], h.b, [h.a[0], h.b[1]]], 0, true), comunes.corte, G.cortes, {}, false));
     G.capas = capas;
 
-    for (const h of D.huecos) { hueco(h, pl, G.huecos); G.huecos.children.at(-1).userData.habs = plano.habitaciones.filter((x) => x.planta === pl && x.panos.some((p) => toca(p, h))).map((x) => x.id); }
+    for (const h of D.huecos) {
+      hueco(h, pl, G.huecos); const g = G.huecos.children.at(-1), hs = g.userData.habs = plano.habitaciones.filter((x) => x.planta === pl && x.panos.some((p) => toca(p, h))).map((x) => x.id), s = hs.map((i) => suelos[i]).find(Boolean);
+      if (s && !h.y0 && h.tipo !== 'ventana') { const u = malla(geoPlana([[h.a[0] - .02, h.a[1] - .02], [h.b[0] + .02, h.a[1] - .02], [h.b[0] + .02, h.b[1] + .02], [h.a[0] - .02, h.b[1] + .02]], .004, true), s.material, g, {}, false); u.applyMatrix4(g.updateMatrix() || g.matrix.clone().invert()); }      // el suelo sigue bajo la puerta
+    }
     // canto de las paredes de cada habitación, para cuando se ve ella sola
     for (const x of plano.habitaciones.filter((y) => y.planta === pl)) {
       const c = new THREE.Group(); c.visible = false; c.userData.hab = x.id; G.cintas.add(c);
       for (const p of x.panos) {
+        if (p.murete) continue;
         const L = Math.hypot(p.b[0] - p.a[0], p.b[1] - p.a[1]), d = [(p.b[0] - p.a[0]) / L, (p.b[1] - p.a[1]) / L], g = .12;
         const P = (u, v) => [p.a[0] + d[0] * u - p.n[0] * v, p.a[1] + d[1] * u - p.n[1] * v], cabe = (u) => !dentro(x.contorno, ...P(u, g / 2));       // en un rincón hacia fuera, no invadir
         const tira = (u, v, q) => { if (v - u < .002) return; const o = malla(quads([{ p: [[u, 0], [v, 0], [v, g], [u, g]].map(([i, j]) => { const [X, Z] = P(i, j); return [X, 0, Z]; }) }], [0, 1, 0]), comunes.corte, c, {}, false); o.userData.hueco = q; };
@@ -192,6 +196,7 @@ export function crearCasa() {
     return h.b[1] - h.a[1] > h.b[0] - h.a[0];
   }
 
+  const alturas = { b: 99, p: 99 };
   // ---- escalera: 12 contrahuellas hasta el rellano volado y 5 más hasta la primera ----
   const esc = new THREE.Group(); raiz.add(esc);
   const de = { pick: 'escalera', id: 'escalera', planta: 'b' }, r = COTA.p / 17;
@@ -211,8 +216,18 @@ export function crearCasa() {
     caja(L, .04, .05, 0, 1, 0, comunes.pasamanos, g, { pick: 'carpinteria', id: 'carpinteria', planta: 'p' });
     caja(L, .05, .04, 0, .025, 0, comunes.pasamanos, g);
   };
-  const e = habs['escalera-p'].contorno, zD = Math.max(...e.map((c) => c[1])), xD = Math.max(...e.map((c) => c[0])), zm = -.583, xF = Math.min(...habs.vacio.contorno.map((c) => c[0])), xL = Math.max(...habs.vacio.contorno.map((c) => c[0])), zV = habs.vacio.libres[0][0][1];
-  baranda(X(155.6), zm, xD, zm); baranda(xD, zm, xD, zD); baranda(xF, zD, xD, zD); baranda(xF, zV, xL, zV);
+  const e = habs['escalera-p'].contorno, zD = Math.max(...e.map((c) => c[1])), xD = Math.max(...e.map((c) => c[0])), zm = -.583, xF = Math.min(...habs.vacio.contorno.map((c) => c[0]));
+  baranda(X(155.6), zm, xD, zm); baranda(xD, zm, xD, zD); baranda(xF, zD, xD, zD);
+
+  // ---- murete opaco entre el despacho y el vacío del salón: bajo o hasta el techo ----
+  const MU = plano.murete, muro = new THREE.Group(), murete = { alto: null }; muro.userData.habs = ['despacho', 'vacio', 'salon']; plantas.p.raiz.add(muro); muro.position.set((MU.a[0] + MU.b[0]) / 2, 0, (MU.a[1] + MU.b[1]) / 2);
+  const tapa = new THREE.Mesh(new THREE.PlaneGeometry(MU.b[0] - MU.a[0], MU.b[1] - MU.a[1]).rotateX(-Math.PI / 2), comunes.jamba.p), base = tapa.clone(), corteM = tapa.clone(); base.rotation.x = Math.PI; base.position.y = -plano.forjado; corteM.material = comunes.corte; tapa.receiveShadow = true; muro.add(tapa, base, corteM);
+  const cortaMuro = () => { const h = alturas.p, a = murete.alto; corteM.visible = h < a || a >= plano.alto.p; corteM.position.y = Math.min(h, a) + .004; tapa.visible = !corteM.visible; tapa.position.y = a; };
+  const alzaMuro = (entero) => {
+    const a = entero ? plano.alto.p : MU.alto; if (murete.alto === a) return; murete.alto = a;
+    for (const r of plano.habitaciones) for (const p of r.panos) if (p.murete) { p.alto = a; panos[p.id].geometry.dispose(); panos[p.id].geometry = geoPano(p, p.y0, a); }
+    cortaMuro();
+  };
 
   // ---- terreno ----
   const terreno = new THREE.Mesh(new THREE.CircleGeometry(40, 64), mat('#dfe4e2', { roughness: 1 }));
@@ -220,14 +235,13 @@ export function crearCasa() {
   const porche = caja(3.5, .02, 2.5, 3.2, -.012, -.2, mat('#c8c8c4'), raiz); porche.castShadow = false;
 
   // ---- aplicar colores ----
-  const alturas = { b: 99, p: 99 };
   return {
     raiz, plantas, panos, suelos, techos, escalera: esc, barandillas: bar, terreno, cortes,
     pintar(e2) {
       for (const [id, o] of Object.entries(panos)) { acabar(o.material, e2.paredes[id], PAREDES, BLANCO); }
       for (const [id, o] of Object.entries(suelos)) { acabar(o.material, e2.suelos[id] || sueloInicial(id), SUELOS); }
       for (const [id, o] of Object.entries(techos)) acabar(o.material, e2.techos[id], PAREDES, '#fbfaf8');
-      const k = e2.comunes;
+      const k = e2.comunes; alzaMuro(k.murete === 'alto');
       for (const pl of 'bp') { acabar(fa[pl], k.fachada, PAREDES, '#efece6'); carp[pl].color.set(k.carpinteria || '#2f3336'); acabar(pu[pl], k.puertas, TELAS, '#f1efea'); }
       comunes.pasamanos.color.set(k.carpinteria || '#2f3336'); acabar(comunes.escalera, k.escalera, SUELOS, '#c9a57b');
       for (const [id, f] of Object.entries(puertas)) f(!e2.cerradas.includes(id));
@@ -235,7 +249,7 @@ export function crearCasa() {
     altura(pl, h) {                                 // corta las paredes de una planta a h metros
       const alto = plano.alto[pl], entera = h >= alto; alturas[pl] = h;
       cortes[pl].constant = COTA[pl] + (entera ? 99 : h);
-      const G = plantas[pl];
+      const G = plantas[pl]; if (pl === 'p') cortaMuro();
       G.cortes.position.y = (entera ? alto : h) + .004;
       G.cintas.position.y = G.cortes.position.y; for (const c of G.cintas.children) for (const o of c.children) { const q = o.userData.hueco; o.visible = !q || entera || h < q[2] || h > q[3]; }
       G.capas.huecos.forEach((o, i) => { const q = plano.plantas[pl].huecos[i]; o.visible = entera || h < q.y0 || h > q.y1; });
@@ -247,7 +261,7 @@ export function crearCasa() {
         for (const o of G.huecos.children) o.visible = !id || o.userData.habs.includes(id);
         for (const [k, g] of Object.entries(G.habs)) g.visible = !id || k === id;
       }
-      esc.visible = porche.visible = !id; for (const b of bar.children) b.visible = !id || aBorde(habs[id].contorno, b.position.x, b.position.z) < .2;
+      esc.visible = porche.visible = !id; muro.visible = !id || id === 'despacho'; for (const b of bar.children) b.visible = !id || aBorde(habs[id].contorno, b.position.x, b.position.z) < .2;
     },
     sombras(dentro) {                               // desde arriba, las paredes que no se ven tampoco dan sombra
       const lado = dentro ? THREE.DoubleSide : THREE.FrontSide;

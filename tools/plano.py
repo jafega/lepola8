@@ -169,4 +169,12 @@ for pl in "bp":
         casa["habitaciones"].append(r)
         print(f"{nombre:20} {r['area']:6} m2  paños {len(ps):2}  abiertos {len(libres)}  agujeros {len(g.interiors)}")
 
+# el murete de 10 cm entre el despacho y el vacío del salón: en el plano va en hueco, como lo que queda por debajo del corte
+MURETE, Z0, Z1 = 1.0, 3.562, 3.662
+de = {h["id"]: h for h in casa["habitaciones"]}
+x0, x1 = min(c[0] for c in de["vacio"]["contorno"]), max(c[0] for c in de["vacio"]["contorno"])
+for hid, z, n, y0 in (("despacho", Z0, -1, 0), ("vacio", Z1, 1, -FORJADO)):
+    de[hid]["panos"].append({"id": f"{hid}-{len(de[hid]['panos'])}", "a": [x0, z], "b": [x1, z], "n": [0, n], "huecos": [], "y0": y0, "alto": MURETE, "murete": True})
+casa["murete"] = {"a": [x0, Z0], "b": [x1, Z1], "alto": MURETE}
+
 Path(__file__).parent.parent.joinpath("src/plano.json").write_text(json.dumps(casa, ensure_ascii=False, separators=(",", ":")))
