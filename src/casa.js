@@ -32,6 +32,17 @@ function quads(lista, normal) {                       // lista de [p0,p1,p2,p3,u
   g.setIndex(idx); return g;
 }
 
+// de lado a lado por debajo de un arco, en [largo, alto]
+const curva = (a, b, arranque, clave, n = 32) => Array.from({ length: n + 1 }, (_, i) => { const g = Math.PI * i / n; return [(a + b) / 2 - Math.cos(g) * (b - a) / 2, arranque + Math.sin(g) * (clave - arranque)]; });
+function geoArco(p, [a, b, , clave, arranque, fondo]) {   // el grueso del arco que toca a esta habitación: jambas y curva
+  const L = Math.hypot(p.b[0] - p.a[0], p.b[1] - p.a[1]), d = [(p.b[0] - p.a[0]) / L, (p.b[1] - p.a[1]) / L], c = [[a, 0], ...curva(a, b, arranque, clave), [b, 0]], r = []; let s = 0;
+  for (let i = 1; i < c.length; i++) {
+    const [u, v] = c[i - 1], [w, y] = c[i], l = Math.hypot(w - u, y - v), P = (k, h, f) => [p.a[0] + d[0] * k - p.n[0] * f, h, p.a[1] + d[1] * k - p.n[1] * f], m = [(y - v) / l, -(w - u) / l];
+    r.push({ p: [P(u, v, 0), P(w, y, 0), P(w, y, fondo), P(u, v, fondo)], n: [d[0] * m[0], m[1], d[1] * m[0]], uv: [[0, s], [0, s + l], [fondo, s + l], [fondo, s]] }); s += l;
+  }
+  return quads(r);
+}
+
 function geoPano(p, y0, y1) {
   const L = Math.hypot(p.b[0] - p.a[0], p.b[1] - p.a[1]);
   const d = [(p.b[0] - p.a[0]) / L, (p.b[1] - p.a[1]) / L];
@@ -42,7 +53,11 @@ function geoPano(p, y0, y1) {
     r.push({ p: [P(u0, v0), P(u1, v0), P(u1, v1), P(u0, v1)], uv: [[u0, v0], [u1, v0], [u1, v1], [u0, v1]] });
   };
   let u = 0;
-  for (const [a, b, s, t] of p.huecos) { cara(u, a, y0, y1); cara(a, b, y0, Math.min(s, y1)); cara(a, b, t, y1); u = b; }
+  for (const [a, b, s, t, arranque] of p.huecos) {
+    cara(u, a, y0, y1); cara(a, b, y0, Math.min(s, y1)); u = b; if (!arranque) { cara(a, b, t, y1); continue; }
+    const c = curva(a, b, arranque, t), P = (k, v) => [p.a[0] + d[0] * k, v, p.a[1] + d[1] * k];
+    for (let i = 1; i < c.length; i++) { const q = [c[i - 1], c[i], [c[i][0], y1], [c[i - 1][0], y1]]; r.push({ p: q.map((k) => P(...k)), uv: q }); }
+  }
   cara(u, L, y0, y1);
   return quads(r, [p.n[0], 0, p.n[1]]);
 }
@@ -85,6 +100,7 @@ export function crearCasa() {
       for (const p of h.panos) {
         const m = mat(BLANCO, { shadowSide: THREE.DoubleSide, clippingPlanes: [cortes[pl]] });
         panos[p.id] = malla(geoPano(p, p.y0 || 0, p.alto || alto), m, gh, { pick: 'pared', id: p.id, planta: pl });
+        for (const q of p.huecos) if (q[4]) malla(geoArco(p, q), m, gh, { pick: 'pared', id: p.id, planta: pl });
       }
       if (h.id !== 'vacio' && h.id !== 'escalera-p')
         suelos[h.id] = malla(geoPlana(h.contorno, .002, true), mat('#fff', { roughness: .75 }), gh, { pick: 'suelo', id: h.id, planta: pl });
@@ -120,7 +136,7 @@ export function crearCasa() {
 
     for (const h of D.huecos) {
       hueco(h, pl, G.huecos); const g = G.huecos.children.at(-1), hs = g.userData.habs = plano.habitaciones.filter((x) => x.planta === pl && x.panos.some((p) => toca(p, h))).map((x) => x.id), s = hs.map((i) => suelos[i]).find(Boolean);
-      if (s && !h.y0 && h.tipo !== 'ventana') { const u = malla(geoPlana([[h.a[0] - .02, h.a[1] - .02], [h.b[0] + .02, h.a[1] - .02], [h.b[0] + .02, h.b[1] + .02], [h.a[0] - .02, h.b[1] + .02]], .004, true), s.material, g, {}, false); u.applyMatrix4(g.updateMatrix() || g.matrix.clone().invert()); }      // el suelo sigue bajo la puerta
+      if (s && !h.y0 && h.tipo !== 'ventana' && h.tipo !== 'arco') { const u = malla(geoPlana([[h.a[0] - .02, h.a[1] - .02], [h.b[0] + .02, h.a[1] - .02], [h.b[0] + .02, h.b[1] + .02], [h.a[0] - .02, h.b[1] + .02]], .004, true), s.material, g, {}, false); u.applyMatrix4(g.updateMatrix() || g.matrix.clone().invert()); }      // el suelo sigue bajo la puerta
     }
     // canto de las paredes de cada habitación, para cuando se ve ella sola
     for (const x of plano.habitaciones.filter((y) => y.planta === pl)) {
@@ -136,7 +152,7 @@ export function crearCasa() {
   }
 
   function hueco(h, pl, padre) {
-    const g = new THREE.Group(); padre.add(g);
+    const g = new THREE.Group(); padre.add(g); if (h.tipo === 'arco') return;       // lo dibujan los paños de sus dos lados
     const w = h.b[0] - h.a[0], d = h.b[1] - h.a[1];
     const enZ = muroEnZ(h, pl);
     const L = enZ ? d : w, E = enZ ? w : d, H = h.y1 - h.y0;            // largo, espesor, alto

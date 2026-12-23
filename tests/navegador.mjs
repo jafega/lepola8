@@ -210,6 +210,15 @@ PARTES.push(async ({ abre, foto, guardado, doc, url }) => {
   await busca('ParedBaño 2, 1,09 m'); await p.click('#ficha [title="Salvia"]'); await guardado(p); assert.deepEqual((await doc()).paredes, { 'bano2-6': { t: 'liso', c: '#a9b7a0' }, 'bano2-7': viejo });
   await busca('Pared de la duchaBaño 2, 0,75 m'); await p.click('#ficha [title="Marino"]'); await p.click('#ficha button:text-is("Azulejo")'); await guardado(p); const e = (await doc()).paredes; assert.deepEqual([Object.keys(e).sort(), e['bano2-6'].c, e['bano2-7'].c, e['bano2-7'].t], [['bano2-6', 'bano2-7'], '#a9b7a0', '#26364f', 'azulejo']); await foto(p, 'bano2'); paso('baño 2: pared del lavabo y de la ducha por separado');
 });
+PARTES.push(async ({ abre, foto, guardado, doc, url }) => {
+  // arco entre la habitación 1 y el vestidor, y techos de arriba más altos: lo ya guardado se adapta
+  let p = await abre(); await toque(p, guardado); const d = (await (await fetch(url + 'api/doc/actual')).json()).datos, salvia = { t: 'liso', c: '#a9b7a0' }, terra = { t: 'liso', c: '#c06c4c' };
+  d.estado.paredes = { 'hab1-6': salvia, 'hab1-3': terra, 'vestidor-0': salvia, 'vestidor-11': terra }; d.estado.items.push({ id: 'lampara1', tipo: 'colgante', planta: 'p', x: 3, y: 1.6, z: -6, w: .4, d: .4, h: 1, rot: 0 });
+  await p.evaluate((d) => fetch('api/doc/actual', { method: 'PUT', headers: { 'X-Lepola': '1', 'Content-Type': 'application/json' }, body: JSON.stringify(d) }), d); await p.close(); p = await abre();
+  await p.selectOption('#habitacion', 'vestidor'); await p.waitForTimeout(500); await toque(p, guardado); const e = await doc(); assert.deepEqual(e.paredes, { 'hab1-9': salvia, 'vestidor-14': terra }); assert.equal(e.items.find((i) => i.id === 'lampara1').y, 1.9); await foto(p, 'arco-vestidor');
+  await p.selectOption('#habitacion', 'hab1'); await p.waitForTimeout(500); await foto(p, 'arco-hab1');
+  paso('arco entre la habitación y el vestidor, y techos más altos');
+});
 const FOTO = (async ({ abre, foto }) => {
   // pasear con la foto realista: se revela sola y se puede guardar
   const p = await abre({ conFoto: 1, viewport: { width: 330, height: 260 } }); await p.evaluate(() => document.querySelector('#pasear').click());

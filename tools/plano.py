@@ -14,7 +14,7 @@ from shapely.ops import unary_union
 S = 68.75                 # puntos por metro (comprobado con las cotas: 5,42 / 4,87 / 4,13 / 4,91 m)
 OX, OY = 430.0, 600.0     # origen
 DY1 = 26.0                # la planta primera está dibujada 26 pt más abajo que la baja
-ALTO = {"b": 2.62, "p": 2.60}
+ALTO = {"b": 2.62, "p": 2.90}
 FORJADO = 0.30
 RELLANO = 0.97            # lo que baja la caja de la escalera (rellano volado) bajo el suelo de la primera
 
@@ -176,6 +176,26 @@ x0, x1 = min(c[0] for c in de["vacio"]["contorno"]), max(c[0] for c in de["vacio
 for hid, z, n, y0 in (("despacho", Z0, -1, 0), ("vacio", Z1, 1, -FORJADO)):
     de[hid]["panos"].append({"id": f"{hid}-{len(de[hid]['panos'])}", "a": [x0, z], "b": [x1, z], "n": [0, n], "huecos": [], "y0": y0, "alto": MURETE, "murete": True})
 casa["murete"] = {"a": [x0, Z0], "b": [x1, Z1], "alto": MURETE}
+
+# Arco de medio punto entre la habitación 1 y el vestidor (en el plano, un paso abierto). La pared de cada lado pasa a ser una sola.
+# "absorbe" son los trocitos que desaparecen: el color se toma del tramo largo ("antes"). El hueco del paño lleva además arranque y medio grueso.
+CLAVE, paso = 2.3, de["hab1"]["libres"].pop()
+ax0, ax1 = sorted(p[0] for p in paso)
+de["vestidor"]["libres"] = [l for l in de["vestidor"]["libres"] if sorted(p[0] for p in l) != [ax0, ax1]]
+caras = {}
+for hid, n in (("hab1", [0, -1]), ("vestidor", [0, 1])):
+    ps = de[hid]["panos"]
+    lados = [p for p in ps if p["n"] == n and any(abs(p[k][0] - x) < .002 and abs(p[k][1] - paso[0][1]) < .06 for k in "ab" for x in (ax0, ax1))]
+    cantos = [p for p in ps if p["n"][0] and abs(p["a"][1] - p["b"][1]) < .06 and abs(p["a"][1] - paso[0][1]) < .06 and p["a"][0] in (ax0, ax1)]
+    assert len(lados) == 2 and len(cantos) == 2 and not any(p["huecos"] for p in lados)
+    largo = max(lados, key=lambda p: abs(p["a"][0] - p["b"][0]))
+    a, b = sorted((q for p in lados for q in (p["a"], p["b"])), key=lambda q: q[0] * -n[1])[::3]
+    caras[hid] = a[1]
+    u = sorted(abs(x - a[0]) for x in (ax0, ax1))
+    uno = {"id": f"{hid}-{len(ps)}", "a": a, "b": b, "n": n, "huecos": [[round(u[0], 3), round(u[1], 3), 0, CLAVE]], "antes": largo["id"], "absorbe": [p["id"] for p in lados + cantos if p is not largo]}
+    de[hid]["panos"] = [uno if p is largo else p for p in ps if p is largo or p not in lados + cantos]
+for hid in caras: next(p for p in de[hid]["panos"] if "absorbe" in p)["huecos"][0] += [round(CLAVE - (ax1 - ax0) / 2, 3), round(abs(caras["vestidor"] - caras["hab1"]) / 2, 4)]
+casa["plantas"]["p"]["huecos"].append({"id": "arco", "a": [ax0, caras["hab1"]], "b": [ax1, caras["vestidor"]], "tipo": "arco", "y0": 0, "y1": CLAVE, "bisagra": 0, "sentido": 0})
 
 # Baño 1: las paredes de dentro del plato de ducha van aparte, y las demás se parten a 1,20 m para decorarlas por separado.
 # "antes" es el paño del que sale cada trozo (para pasar a los trozos lo que ya estuviera pintado) y "entero", la pared completa.

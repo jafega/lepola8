@@ -43,7 +43,7 @@ const vacio = () => ({ v: 1, paredes: {}, suelos: {}, techos: {}, comunes: {}, c
 const inicial = () => ({ ...vacio(), items: [...obra(), ...delPlano()] });
 function enteraB(b) { b = { cosas: [], acabados: [], papeles: [], fav: [], colores: [], ...b }; b.cosas.forEach((c, i) => { c.id ||= c.archivo || 'cosa' + i; }); return b; }
 let estado = vacio(), biblioteca = enteraB(null), alm, ajustes = {}, lista = false;
-let vista = { hab: null, ver: 'b', corte: 2.7, nombres: true, andando: false };
+let vista = { hab: null, ver: 'b', corte: 3, nombres: true, andando: false };
 let sel = null;                                      // { que:'pared'|'suelo'|…|'mueble', id }
 const pasado = [], futuro = []; let foto = '';
 const mallas = new Map();                            // id -> { g, clave }
@@ -56,7 +56,8 @@ function registra() {                                // apunta el cambio para de
 const PARTIDAS = plano.habitaciones.flatMap((r) => r.panos.filter((p) => p.antes));
 function alDia(e) {
   const w = e.paredes; for (const p of PARTIDAS) if (w[p.antes] && !w[p.id]) w[p.id] = structuredClone(w[p.antes]);
-  for (const p of PARTIDAS) delete w[p.antes]; return e;
+  for (const p of PARTIDAS) for (const k of [p.antes, ...p.absorbe || []]) delete w[k];
+  for (const it of e.items) if (esTecho(it)) it.y = +(plano.alto[it.planta] - it.h).toFixed(3); return e;       // las lámparas siguen al techo si cambia de altura
 }
 function va(de, a) { if (!de.length) return; a.push(foto); foto = de.pop(); estado = JSON.parse(foto); if (resuelve()) foto = JSON.stringify(estado); if (sel?.que === 'mueble' && !item(sel.id)) sel = null; aplica(); botones(); guarda(); apuntaCopia(); }
 function botones() { $('#deshacer').disabled = !pasado.length; $('#rehacer').disabled = !futuro.length; }
@@ -962,7 +963,7 @@ function bucle(t) { requestAnimationFrame(bucle); const real = (t - antes) / 100
   try {
     alm = await abrirAlmacen(); const [d, b, v, a] = await Promise.all([alm.lee('actual'), alm.lee('biblioteca'), alm.lee('vista'), alm.ajustes().catch(() => ({}))]);
     ajustes = a; biblioteca = enteraB(b); estado = d ? alDia({ ...vacio(), ...d.estado }) : inicial(); const listos = resuelve();
-    if (v) vista = { hab: HABS.some((r) => r.id === v.hab && r.planta === v.ver) ? v.hab : null, ver: v.ver, corte: v.corte, nombres: v.nombres, andando: false };
+    if (v) vista = { hab: HABS.some((r) => r.id === v.hab && r.planta === v.ver) ? v.hab : null, ver: v.ver, corte: v.corte === 2.7 ? 3 : v.corte, nombres: v.nombres, andando: false };
     foto = JSON.stringify(estado); aplica(); barra(); botones(); catalogo();
     if (v?.cam) { camara.position.fromArray(v.cam); orbita.target.fromArray(v.obj); orbita.update(); } else centra();
     lista = true; if (listos) guarda(); vigila(); ponGuardado(alm.soloMemoria ? 'Sin guardar en este navegador' : d ? 'Guardado' : '', alm.soloMemoria);
