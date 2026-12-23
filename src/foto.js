@@ -74,7 +74,7 @@ export function escenaFoto(casa, muebles, itemDe) {
     const hd = TARIMA[aca] && m.map && !it ? TARIMA[aca]() : null; if (hd) { let q = normales.get(aca + m.map.uuid); if (!q) { q = comoEsa(hd, m.map, 1); normales.set(aca + m.map.uuid, q); } n.map = q; }
     if (m.transparent) { Object.assign(n, { color: new THREE.Color('#ffffff'), roughness: 0, transparent: true, opacity: .06, ior: 1.5 }); d.vidrio = 1; }
     else if (pick === 'suelo' || pick === 'escalera') { n.roughness = { madera: .36, espiga: .34, baldosa: .16, hidraulico: .3, liso: .38, moqueta: .97, mia: .3 }[aca] ?? .45; delMapa(aca === 'moqueta' ? 2 : .8); if (pick === 'escalera' && !m.map) pon('veta', .4); }
-    else if (pick === 'pared' || pick === 'techo' || pick === 'fachada') { n.roughness = { azulejo: .12, lamas: .5, zocalo: .5 }[aca] ?? .88; if (m.map) delMapa(aca === 'rayas' ? 0 : 1.6); else if (pick !== 'techo') pon('yeso', 1); n.color.multiplyScalar(.93); }
+    else if (pick === 'pared' || pick === 'techo' || pick === 'fachada') { n.roughness = { azulejo: .12, lamas: .5, zocalo: .5 }[aca] ?? .88; if (m.map) delMapa(aca === 'rayas' || m.userData.papel ? 0 : 1.6); else if (pick !== 'techo') pon('yeso', 1); n.color.multiplyScalar(.93); }
     else if (pick === 'puerta') { n.roughness = .42; } else if (pick === 'carpinteria') { n.roughness = .38; n.metalness = .15; }
     else if (it) {
       const tipo = m.userData.tipo, tela = tipo ? ['tela', 'terciopelo'].includes(tipo) : BLANDOS.has(it.tipo) && !marron(n.color) && m.metalness < .3 && (m.roughness ?? 1) > .5 || BLANDOS.has(it.tipo) && m.userData.hueco === 'a';

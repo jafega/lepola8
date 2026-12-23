@@ -103,8 +103,8 @@ class Pruebas(unittest.TestCase):
         self.assertEqual((c, b, h["Content-Disposition"]), (200, datos, "attachment"))
         self.assertEqual(self.pide("api/archivos", "POST", b"x", Content_Length=str(61 * 1024 * 1024))[0], 413)
 
-    def orden(self, que, **d):
-        c, b, _ = self.pide("api/" + que, "POST", json.dumps(d).encode())
+    def orden(self, orden_, **d):
+        c, b, _ = self.pide("api/" + orden_, "POST", json.dumps(d).encode())
         try:
             return c, json.loads(b)
         except ValueError:
@@ -183,6 +183,22 @@ class Pruebas(unittest.TestCase):
         d4 = json.loads((self.buzon / "peticiones" / f"{t4}.json").read_text()); self.assertTrue(d4["texto"].endswith("De terciopelo verde")); self.assertEqual(len(d4["imagenes"]), 1)
         self.assertNotEqual(self.orden("muebles", cambio="Verde")[0], 200)
         self.assertEqual(mira("0" * 32)["estado"], "error"); self.assertEqual(self.pide("api/muebles/../x")[0], 404)
+
+    def test_papel_de_claude(self):
+        a = json.loads(self.pide("api/archivos", "POST", b"\xff\xd8\xff" + os.urandom(500))[1])["id"]
+        self.assertEqual(self.orden("muebles", que="papel")[0], 400)
+        def responde(papel, **o):
+            t = self.orden("muebles", que="papel", idea="Helechos verdes", ancho=.265, **o)[1]["id"]; p = self.buzon / "peticiones" / f"{t}.json"; d = json.loads(p.read_text()); p.unlink()
+            (self.buzon / "respuestas" / f"{t}.json").write_text(json.dumps({"ok": True, "texto": json.dumps(papel)})); return d, json.loads(self.pide("api/muebles/" + t)[1])
+        sucio = "<defs><circle id='a' r='9'/><g id='b'><use href='#a' x='9'/></g></defs><use href='#b' onclick='x()'/><script>x()</script><image href='http://x.example/a.png'/><use href='http://x.example/#a'/><rect width='9' height='9' style='fill:red' fill='url(http://x.example)'/>"
+        d, r = responde({"nombre": "Helechos", "ancho": 265, "alto": 300, "fondo": "#eeeeee", "svg": sucio}, fotos=[a])
+        self.assertTrue(d["texto"].endswith("Helechos verdes")); self.assertIn("265 mm de ancho", d["texto"]); self.assertEqual(len(d["imagenes"]), 1)
+        self.assertEqual((r["estado"], r["medidas"]), ("hecho", [.265, .3])); svg = json.loads(self.pide("api/archivos/" + r["archivo"])[1])["svg"]
+        for x in ("script", "image", "x.example", "onclick", "style"): self.assertNotIn(x, svg)
+        self.assertEqual(svg.count("#a") + svg.count("#b"), 2)
+        bomba = "<defs><circle id='a0' r='1'/>" + "".join(f"<g id='a{i + 1}'>" + f"<use href='#a{i}'/>" * 10 + "</g>" for i in range(9)) + "</defs><use href='#a9'/>"
+        for mal in (bomba, "<g id='a'><use href='#a'/></g>", "<g>", "<!DOCTYPE x><g/>", "", 3): self.assertEqual(responde({"ancho": 265, "alto": 300, "svg": mal})[1]["estado"], "error")
+        self.assertEqual(responde({"ancho": 1, "alto": 300, "svg": "<g/>"})[1]["estado"], "error")
 
 
 if __name__ == "__main__":

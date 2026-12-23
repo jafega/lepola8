@@ -142,7 +142,7 @@ export function textura(a, tabla) {
   return { map: cache.get(clave), color: a.c };
 }
 export function acabar(m, a, tabla, def) {             // pone un acabado en un material
-  m.userData.t = norma(a, def).t;
+  m.userData.t = norma(a, def).t; m.userData.papel = !!norma(a, def).p?.papel;
   const { map, color } = textura(norma(a, def), tabla), antes = !!m.map; m.map = map; m.color.set(color); if (antes !== !!map) m.needsUpdate = true;
 }
 /** Coordenadas de textura en metros para una malla cualquiera, proyectando cada cara sobre el eje que más mira. */
