@@ -1,0 +1,172 @@
+"""Genera src/plano.json: la casa en metros a partir de los muros medidos en los planos (en puntos PDF).
+
+Uso: pip install shapely && python3 tools/plano.py
+
+Cada habitación tiene su contorno y sus paños de pared (lo que se puede pintar). Los huecos (puertas y
+ventanas) se restan de los paños. Las alturas de alféizar y dintel NO están en los planos: son supuestas.
+"""
+import json
+from pathlib import Path
+
+from shapely.geometry import LineString, Point, Polygon, box
+from shapely.ops import unary_union
+
+S = 68.75                 # puntos por metro (comprobado con las cotas: 5,42 / 4,87 / 4,13 / 4,91 m)
+OX, OY = 430.0, 600.0     # origen
+DY1 = 26.0                # la planta primera está dibujada 26 pt más abajo que la baja
+ALTO = {"b": 2.62, "p": 2.60}
+FORJADO = 0.30
+RELLANO = 0.97            # lo que baja la caja de la escalera (rellano volado) bajo el suelo de la primera
+
+MUROS = {"b": [
+    [(90.4,507.5),(152.9,507.5),(152.9,1125.7),(393.4,1125.7),(393.4,1105.1),(173.5,1105.1),(173.5,644.9),(385.6,644.9),(385.6,634.6),(173.5,634.6),(173.5,497.2),(253.6,497.2),(253.6,486.8),(111,486.8),(111,67.8),(90.4,67.8)],
+    [(508.1,499.9),(770.5,499.9),(770.5,349.4),(749.9,349.4),(749.9,479.3),(624.8,479.3),(624.8,405.1),(583.7,405.1),(583.7,412),(618,412),(618,479.3),(514.9,479.3),(514.9,475.4),(508.1,475.4)],
+    [(367.3,357),(381.7,357),(381.7,346.1),(508.1,346.1),(508.1,403.1),(472.9,403.1),(472.9,409.9),(508.1,409.9),(508.1,416.4),(514.9,416.4),(514.9,339.1),(377.5,339.1),(377.5,88.4),(418.8,88.4),(418.8,67.8),(367.3,67.8)],
+    [(543.8,88.4),(655.8,88.4),(655.8,67.8),(543.8,67.8)],
+    [(508.1,634.6),(508.1,710.2),(528.7,710.2),(528.7,634.6)],
+    [(319.6,497.2),(333.6,497.2),(333.6,572.8),(381.7,572.8),(381.7,565.9),(340.4,565.9),(340.4,497.2),(381.7,497.2),(381.7,482.5),(367.3,482.5),(367.3,486.8),(319.6,486.8)],
+    [(508.1,848.9),(528.7,848.9),(528.7,799.4),(508.1,799.4)],
+    [(367.3,416.5),(381.7,416.5),(381.7,409.9),(420.7,409.9),(420.7,403.1),(381.7,403.1),(381.7,391.2),(367.3,391.2)],
+    [(508.1,1125.7),(528.7,1125.7),(528.7,1105.1),(508.1,1105.1)],
+    [(749.9,88.4),(770.5,88.4),(770.5,67.8),(749.9,67.8)],
+], "p": [
+    [(151.2,1151.8),(528.8,1151.8),(528.8,1131.1),(173.5,1131.1),(173.5,813.8),(151.2,813.8)],
+    [(68.6,675.7),(86.5,675.7),(86.5,517.6),(381,517.6),(381,352.4),(374.2,352.4),(374.2,355.2),(332.9,355.2),(332.9,362),(374.2,362),(374.2,510.6),(90,510.6),(90,375.8),(101.6,375.8),(101.6,355.2),(68.6,355.2)],
+    [(449,699.1),(456.6,699.1),(456.6,676.4),(508.1,676.4),(508.1,725),(528.8,725),(528.8,655.8),(456.6,655.8),(456,573),(456,481.1),(572.3,481.1),(572.3,474.1),(497.3,474.1),(497.3,336.6),(538.6,336.6),(538.6,329.8),(528.8,329.8),(528.8,311.4),(518.5,311.4),(518.5,329.8),(449,329.8),(449,336.6),(490.3,336.6),(490.3,474.1),(449,474.1)],
+    [(459.7,88.9),(518.5,88.9),(518.5,215.5),(475,215.5),(475,225.8),(518.5,225.8),(518.5,251.9),(528.8,251.9),(528.8,88.9),(683,88.9),(683,68.3),(459.7,68.3)],
+    [(627.2,336.6),(764.9,336.6),(764.9,483.8),(785.5,483.8),(785.5,232.1),(764.9,232.1),(764.9,329.8),(627.2,329.8)],
+    [(293.4,88.9),(374.2,88.9),(374.2,219),(332.9,219),(332.9,225.8),(414.4,225.8),(414.4,215.5),(381,215.5),(381,140.5),(410.5,140.5),(410.5,88.9),(423.2,88.9),(423.2,68.3),(293.4,68.3)],
+    [(68.6,224.5),(90,224.5),(90,101.3),(100.9,101.3),(100.9,88.9),(171.6,88.9),(171.6,68.3),(68.6,68.3)],
+    [(565.3,699.1),(586,699.1),(586,647.5),(680.9,647.5),(680.9,626.9),(572.3,626.9),(572.3,558.1),(565.3,558.1)],
+    [(68.6,293.3),(381,293.3),(381,285),(374.2,285),(374.2,286.3),(68.6,286.3)],
+    [(151.2,725),(173.5,725),(173.5,655.1),(151.2,655.1)],
+    [(508.1,878.6),(528.8,878.6),(528.8,813.8),(508.1,813.8)],
+    [(749.8,647.5),(785.5,647.5),(785.5,613.8),(749.8,613.8)],
+    [(751.8,102),(785.5,102),(785.5,68.3),(751.8,68.3)],
+]}
+
+# (x0, y0, x1, y1, tipo, alféizar, dintel, bisagra, sentido)
+# bisagra: -1 = extremo de coordenada menor, +1 = mayor. sentido: hacia dónde abre en el eje que cruza el muro.
+V, P, C = "ventana", "puerta", "corredera"
+HUECOS = {"b": [
+    (111,67.8,367.3,88.4,"garaje",0,2.3,0,0),
+    (418.8,67.8,543.8,88.4,V,1.05,2.2,0,0), (655.8,67.8,749.9,88.4,V,.9,2.2,0,0),
+    (749.9,88.4,770.5,349.4,V,0,2.3,0,0), (367.3,357,381.7,391.2,V,1.4,2.1,0,0),
+    (367.3,416.5,381.7,482.5,P,0,2.1,1,-1), (420.7,403.1,472.9,409.9,P,0,2.1,1,1),
+    (508.1,416.4,514.9,475.4,P,0,2.1,1,1), (253.6,486.8,319.6,497.2,P,0,2.0,-1,1),
+    (508.1,499.9,528.7,532,V,0,2.3,0,0), (508.1,532,528.7,598,P,0,2.3,-1,-1), (508.1,598,528.7,634.6,V,0,2.3,0,0),
+    (385.6,634.6,508.1,644.9,C,0,2.2,-1,0),
+    (508.1,710.2,528.7,799.4,V,.9,2.3,0,0), (508.1,848.9,528.7,1105.1,V,0,2.3,0,0),
+    (393.4,1105.1,508.1,1125.7,V,0,2.3,0,0),
+], "p": [
+    (171.6,68.3,293.4,88.9,V,.9,2.2,0,0), (423.2,68.3,459.7,88.9,V,1.3,2.2,0,0), (683,68.3,751.8,88.9,V,.9,2.2,0,0),
+    (68.6,224.5,90,286.3,V,.9,2.2,0,0), (68.6,293.3,90,355.2,V,.9,2.2,0,0),
+    (764.9,102,785.5,232.1,V,.9,2.2,0,0), (764.9,483.8,785.5,613.8,V,.9,2.2,0,0),
+    (680.9,626.9,749.8,647.5,V,.9,2.2,0,0), (528.8,655.8,565.3,676.4,V,1.3,2.2,0,0),
+    (86.5,655.1,151.2,675.7,V,.9,2.2,0,0),
+    (151.2,725,173.5,813.8,V,.9,2.2,0,0), (508.1,725,528.8,813.8,V,.9,2.2,0,0),
+    (508.1,878.6,528.8,1131.1,V,.0,2.2,0,0),
+    (374.2,225.8,381,285,P,0,2.1,1,-1), (374.2,293.3,381,352.4,P,0,2.1,-1,-1),
+    (414.4,215.5,475,225.8,C,0,2.1,1,0), (518.5,251.9,528.8,311.4,C,0,2.1,-1,0),
+]}
+
+HUECO_ESCALERA = Polygon([(80,510),(241,510),(241,586),(343,586),(343,662),(80,662)])
+# (id, nombre, planta, punto interior, zona que la recorta o None)
+HABS = [
+    ("garaje","Garaje","b",(240,280),None), ("cocina","Cocina","b",(560,250),None), ("aseo","Aseo","b",(440,375),None),
+    ("hall","Hall","b",(445,520),box(381.7,400,520,640)), ("escalera-b","Hueco de escalera","b",(230,600),box(170,490,381.7,640)),
+    ("salon","Salón","b",(330,900),None),
+    ("hab2","Habitación 2","p",(200,180),None), ("hab3","Habitación 3","p",(200,430),None), ("bano2","Baño 2","p",(430,190),None),
+    ("hab1","Habitación 1","p",(640,200),box(500,60,800,333.2)), ("vestidor","Vestidor","p",(640,560),box(568.8,333.2,800,660).union(box(490,333.2,800,477.6))),
+    ("bano1","Baño 1","p",(500,560),box(450,477,568.8,680)),
+    ("escalera-p","Escalera","p",(120,600),HUECO_ESCALERA),
+    ("vacio","Salón (parte alta)","p",(330,1000),box(160,875,520,1140)),
+    ("despacho","Despacho","p",(330,780),box(160,662,520,875)),
+    ("distribuidor","Distribuidor","p",(415,450),box(230,200,530,662).difference(HUECO_ESCALERA)),
+]
+
+
+def m(x, y, pl):
+    return [round((x - OX) / S, 3), round((y - (DY1 if pl == "p" else 0) - OY) / S, 3)]
+
+
+def poligonos(g):
+    return [p for p in (g.geoms if hasattr(g, "geoms") else [g]) if p.geom_type == "Polygon" and p.area > 3]
+
+
+def tramos(linea, g):
+    r = linea.intersection(g)
+    out = [t for t in (r.geoms if hasattr(r, "geoms") else [r]) if t.geom_type == "LineString" and t.length > 2]
+    a = Point(linea.coords[0])
+    return sorted((min(a.distance(Point(c)) for c in (t.coords[0], t.coords[-1])),
+                   max(a.distance(Point(c)) for c in (t.coords[0], t.coords[-1]))) for t in out)
+
+
+def panos(poly, pl, muros, huecos, dentro, base):
+    """Paños de pared del contorno. dentro=True: normal hacia el interior del polígono."""
+    solido = unary_union([muros] + [box(*h[:4]) for h in huecos]).buffer(.6, join_style=2)
+    out, libres, i = [], [], 0
+    anillo = list(poly.exterior.coords)
+    ccw = poly.exterior.is_ccw
+    for (ax, ay), (bx, by) in zip(anillo, anillo[1:]):
+        L = ((bx-ax)**2 + (by-ay)**2) ** .5
+        if L < 1.5:
+            continue
+        dx, dy = (bx-ax)/L, (by-ay)/L
+        nx, ny = (-dy, dx) if ccw else (dy, -dx)          # hacia dentro del polígono
+        s = -2.5 if dentro else 2.5                       # hacia el muro
+        sonda = LineString([(ax+nx*s, ay+ny*s), (bx+nx*s, by+ny*s)])
+        ts = tramos(sonda, solido)
+        fin = 0
+        for t0, t1 in ts:
+            if t0 < 3: t0 = 0
+            if L - t1 < 3: t1 = L
+            if t0 > fin + 1: libres.append([m(ax+dx*fin, ay+dy*fin, pl), m(ax+dx*t0, ay+dy*t0, pl)])
+            fin = t1
+            hs = []
+            for k, h in enumerate(huecos):
+                for u0, u1 in tramos(sonda, box(*h[:4])):
+                    u0, u1 = max(u0, t0), min(u1, t1)
+                    if u1 - u0 > 2:
+                        hs.append([round((u0-t0)/S, 3), round((u1-t0)/S, 3), h[5], h[6]])
+            q = 1 if dentro else -1
+            out.append({"id": f"{base}-{i}", "a": m(ax+dx*t0, ay+dy*t0, pl), "b": m(ax+dx*t1, ay+dy*t1, pl),
+                        "n": [round(nx*q), round(ny*q)], "huecos": sorted(hs)})
+            i += 1
+        if L > fin + 1: libres.append([m(ax+dx*fin, ay+dy*fin, pl), m(bx, by, pl)])
+    return out, libres
+
+
+casa = {"alto": ALTO, "forjado": FORJADO, "rellano": RELLANO, "plantas": {}, "habitaciones": []}
+for pl in "bp":
+    muros = unary_union([Polygon(p) for p in MUROS[pl]])
+    todo = unary_union([muros] + [box(*h[:4]) for h in HUECOS[pl]]).buffer(.5, join_style=2).buffer(-.5, join_style=2)
+    casco = Polygon(max(poligonos(todo), key=lambda g: g.area).exterior).simplify(.8)
+    libre = casco.difference(todo.buffer(.05, join_style=2))
+    fach, _ = panos(casco, pl, muros, HUECOS[pl], False, "fachada-" + pl)
+    for f in fach:
+        # tras el rellano volado de la escalera: el muro de abajo se corta y la caja de arriba baja más
+        xs = [f["a"][0], f["b"][0]]; zs = [f["a"][1], f["b"][1]]
+        f["y0"] = 0 if pl == "b" else -FORJADO
+        if pl == "p" and max(xs) <= (152 - OX)/S and min(zs) > (430 - OY)/S: f["y0"] = -RELLANO - .04
+    caps = [[m(x, y, pl) for x, y in g.exterior.coords[:-1]] for g in poligonos(muros.difference(box(150,507.4,173.6,634.7)) if pl == "b" else muros)]   # sin el muro bajo del rellano
+    casa["plantas"][pl] = {
+        "casco": [m(x, y, pl) for x, y in casco.exterior.coords[:-1]], "muros": caps, "fachada": fach,
+        "huecos": [{"id": f"hueco-{pl}-{i}", "a": m(h[0], h[1], pl), "b": m(h[2], h[3], pl), "tipo": h[4], "y0": h[5], "y1": h[6],
+                    "bisagra": h[7], "sentido": h[8]} for i, h in enumerate(HUECOS[pl])]}
+    for hid, nombre, hp, pt, zona in HABS:
+        if hp != pl: continue
+        g = [p for p in poligonos(libre.intersection(zona) if zona else libre) if p.buffer(1).contains(Point(pt))]
+        assert g, hid
+        g = g[0].buffer(.05, join_style=2).simplify(.6)
+        ps, libres = panos(g, pl, muros, HUECOS[pl], True, hid)
+        for p in ps:
+            if hid in ("vacio", "escalera-p"): p["y0"] = -FORJADO
+            if hid == "escalera-p" and min(p["a"][0], p["b"][0]) < (174 - OX)/S: p["y0"] = -RELLANO
+            if hid == "escalera-b" and max(p["a"][0], p["b"][0]) < (175 - OX)/S: p["alto"] = 1.9
+        r = {"id": hid, "nombre": nombre, "planta": pl, "contorno": [m(x, y, pl) for x, y in g.exterior.coords[:-1]],
+             "area": round(g.area/S/S, 2), "panos": ps, "libres": libres}
+        casa["habitaciones"].append(r)
+        print(f"{nombre:20} {r['area']:6} m2  paños {len(ps):2}  abiertos {len(libres)}  agujeros {len(g.interiors)}")
+
+Path(__file__).parent.parent.joinpath("src/plano.json").write_text(json.dumps(casa, ensure_ascii=False, separators=(",", ":")))

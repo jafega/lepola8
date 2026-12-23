@@ -1,0 +1,12 @@
+{
+  "name": "lepola8",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node tools/build.mjs",
+    "dev": "npm run build && LEPOLA_SIN_SESION=1 LEPOLA_DIR=.datos python3 server/lepola_server.py",
+    "test": "python3 -m unittest discover -s tests -v && node tests/navegador.mjs"
+  },
+  "dependencies": { "three": "0.188.0" },
+  "devDependencies": { "esbuild": "^0.25.0" }
+}

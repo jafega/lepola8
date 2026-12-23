@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Lepola 8</title>
+<link rel="stylesheet" href="app.css">
+<link rel="icon" href="icono.svg">
+</head>
+<body class="entrada">
+<form id="f">
+  <img src="icono.svg" alt="" width="56" height="56">
+  <h1>Lepola 8</h1>
+  <label for="c">Tu código de Robbie (8 cifras)</label>
+  <input id="c" type="password" inputmode="numeric" autocomplete="current-password" maxlength="8" pattern="[0-9]{8}" required autofocus>
+  <button class="primario">Entrar</button>
+  <p id="e" role="alert"></p>
+</form>
+<script src="login.js"></script>
+</body>
+</html>

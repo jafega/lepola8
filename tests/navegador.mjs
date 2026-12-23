@@ -1,0 +1,113 @@
+// Usa la web como la usaría una persona, en Chromium. CAPTURAS=carpeta guarda imágenes.
+import { createRequire } from 'node:module';
+import { spawn } from 'node:child_process';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import assert from 'node:assert/strict';
+const { chromium } = createRequire(import.meta.url)('playwright');
+
+const nav = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
+const paso = (t) => console.log('ok  ' + t);
+const PARTES = [];
+// un cambio cualquiera, para que quede algo guardado
+const toque = async (p, guardado) => { await p.click('.poner:has-text("Butaca")'); await p.keyboard.press('Escape'); await guardado(p); };
+
+async function bloque(prueba) {                       // cada bloque, con su servidor y sus datos
+const dir = await mkdtemp(join(tmpdir(), 'lepola-')), raiz = new URL('..', import.meta.url).pathname;
+const srv = spawn('python3', ['-u', 'server/lepola_server.py'], { cwd: raiz, env: { ...process.env, LEPOLA_SIN_SESION: '1', LEPOLA_DIR: dir, LEPOLA_PORT: '0' } });
+const url = await new Promise((ok, mal) => { srv.stdout.once('data', (d) => ok(String(d).trim())); srv.once('exit', mal); });
+const errores = [];
+const abre = async (o = {}) => { const c = await nav.newContext({ viewport: { width: 1360, height: 850 }, ...o }), p = await c.newPage(); p.setDefaultTimeout(20000); p.on('pageerror', (e) => errores.push(e.message)); p.on('console', (m) => { if (m.type() === 'error' && !/404|409/.test(m.text())) errores.push(m.text()); }); await p.goto(url); await p.waitForSelector('#lista img', { state: 'attached' }); return p; };
+const foto = async (p, n) => { if (process.env.CAPTURAS) { await p.waitForTimeout(400); await p.screenshot({ path: join(process.env.CAPTURAS, n + '.png') }); } };
+const guardado = async (p) => { await p.waitForTimeout(150); await p.waitForFunction(() => document.querySelector('#guardado').textContent === 'Guardado'); };
+const doc = async () => (await (await fetch(url + 'api/doc/actual')).json()).datos.estado;
+try { await prueba({ dir, url, abre, foto, guardado, doc }); assert.deepEqual(errores, []); }
+finally { srv.kill(); await rm(dir, { recursive: true, force: true }); }
+}
+
+function glb() {                                      // un cubo de 200 × 80 × 90 «centímetros»
+  const [x, y, z] = [200, 80, 90], v = []; for (const a of [0, x]) for (const b of [0, y]) for (const c of [0, z]) v.push(a, b, c);
+  const i = [0, 1, 3, 0, 3, 2, 4, 6, 7, 4, 7, 5, 0, 4, 5, 0, 5, 1, 2, 3, 7, 2, 7, 6, 0, 2, 6, 0, 6, 4, 1, 5, 7, 1, 7, 3], bin = Buffer.concat([Buffer.from(new Float32Array(v).buffer), Buffer.from(new Uint16Array(i).buffer)]);
+  let j = JSON.stringify({ asset: { version: '2.0' }, scene: 0, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0 }], meshes: [{ primitives: [{ attributes: { POSITION: 0 }, indices: 1 }] }], buffers: [{ byteLength: bin.length }], bufferViews: [{ buffer: 0, byteLength: 96 }, { buffer: 0, byteOffset: 96, byteLength: 72 }], accessors: [{ bufferView: 0, componentType: 5126, count: 8, type: 'VEC3', min: [0, 0, 0], max: [x, y, z] }, { bufferView: 1, componentType: 5123, count: 36, type: 'SCALAR' }] });
+  j += ' '.repeat((4 - j.length % 4) % 4); const u = (...n) => Buffer.from(new Uint32Array(n).buffer);
+  return Buffer.concat([u(0x46546c67, 2, 28 + j.length + bin.length), u(j.length, 0x4e4f534a), Buffer.from(j), u(bin.length, 0x4e4942), bin]);
+}
+
+PARTES.push(async ({ dir, abre, foto, guardado, doc }) => {
+  let e; const p = await abre(); await foto(p, 'baja');
+  // pintar una pared
+  await p.mouse.click(975, 385); await p.waitForSelector('#ficha:not([hidden])');
+  assert.match(await p.textContent('#ficha h2'), /^ParedSalón/);
+  await p.click('#ficha [title="Salvia"]'); await guardado(p);
+  e = await doc(); assert.deepEqual(Object.values(e.paredes), [{ t: 'liso', c: '#a9b7a0' }]);
+  await p.click('#ficha button:text-is("Habitación")'); await p.click('#ficha [title="Terracota"]'); await guardado(p);
+  e = await doc(); assert.equal(Object.keys(e.paredes).length, 7); await foto(p, 'pared'); paso('pintar una pared y luego la habitación entera');
+  await p.click('#deshacer'); await guardado(p); assert.equal(Object.keys((await doc()).paredes).length, 1); await p.click('#rehacer'); paso('deshacer y rehacer');
+
+  // mover la mesa del salón arrastrándola
+  await p.keyboard.press('Escape'); const antes = (await doc()).items.filter((i) => i.tipo === 'mesa');
+  await p.mouse.move(943, 525); await p.mouse.down(); await p.mouse.move(1000, 540, { steps: 4 }); await p.mouse.move(1060, 545, { steps: 4 }); await p.mouse.up(); await guardado(p);
+  const mov = (await doc()).items.filter((i) => i.tipo === 'mesa' && !antes.some((a) => a.id === i.id && a.x === i.x && a.z === i.z));
+  assert.equal(mov.length, 1); assert.ok(mov[0].z > antes.find((a) => a.id === mov[0].id).z + .5); paso('arrastrar un mueble');
+  await p.keyboard.press('r'); await guardado(p); assert.equal((await doc()).items.find((i) => i.id === mov[0].id).rot, 270); await foto(p, 'mueble'); paso('girarlo');
+
+});
+PARTES.push(async ({ dir, abre, foto, guardado, doc }) => {
+  let e; const p = await abre(); await toque(p, guardado);
+  // añadir del catálogo: suelo, pared y techo
+  let n = (await doc()).items.length;
+  const pon = async (t) => { await p.keyboard.press('Escape'); await p.click(`.poner:has-text("${t}")`); };
+  await pon('Puf'); await p.keyboard.press('Escape'); await p.click('#grupos button:text-is("Decoración")'); await pon('Cuadro'); await pon('Lámpara de techo'); await guardado(p);
+  e = await doc(); assert.equal(e.items.length, n + 3); assert.ok(e.items.at(-2).y > 1); assert.ok(Math.abs(e.items.at(-1).y + e.items.at(-1).h - 2.62) < .01); paso('añadir muebles, cuadros y lámparas');
+
+});
+PARTES.push(async ({ dir, abre, foto, guardado, doc }) => {
+  let e; const p = await abre();
+  // subir una foto: fondo blanco con un sofá verde
+  const png = await p.evaluate(async () => { const c = document.createElement('canvas'); c.width = 600; c.height = 400; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, 600, 400); x.fillStyle = '#3f7050'; x.fillRect(100, 120, 400, 200); return c.toDataURL().split(',')[1]; });
+  const f = join(dir, 'sofa verde.png'); await writeFile(f, Buffer.from(png, 'base64'));
+  await p.setInputFiles('#fichero', f); await p.waitForSelector('.previa canvas');
+  assert.deepEqual(await p.$eval('.previa canvas', (c) => [c.width, c.height]), [400, 200]); assert.equal(await p.inputValue('dialog input[type=color]'), '#3f7050');
+  await foto(p, 'subir-foto'); await p.click('dialog button:text-is("Añadir a la casa")'); await p.waitForSelector('dialog', { state: 'hidden' }); await guardado(p);
+  e = (await doc()).items.at(-1); assert.deepEqual([e.tipo, e.c1, e.nombre], ['sofa3', '#3f7050', 'sofa verde']);
+  await p.setInputFiles('#fichero', f); await p.waitForSelector('.previa canvas'); await p.click('.modos button:has-text("Foto recortada")'); await p.click('dialog button:text-is("Añadir a la casa")'); await p.waitForSelector('dialog', { state: 'hidden' }); await guardado(p);
+  e = (await doc()).items.at(-1); assert.deepEqual([e.modo, e.w, e.h], ['recorte', 2, 1]); assert.match(e.archivo, /^[a-f0-9]{32}$/); paso('subir una foto como mueble y como recorte');
+
+  // subir un modelo 3D
+  const g = join(dir, 'modelo.glb'); await writeFile(g, glb()); await p.setInputFiles('#fichero', g); await p.waitForSelector('dialog h2:text-is("Nuevo modelo 3D")'); await p.click('dialog button:text-is("Añadir a la casa")'); await p.waitForSelector('dialog', { state: 'hidden' }); await guardado(p);
+  e = (await doc()).items.at(-1); assert.deepEqual([e.modo, e.w, e.d, e.h], ['modelo', 2, .9, .8]); await p.waitForTimeout(500); await foto(p, 'modelo'); paso('subir un modelo 3D (en centímetros) y ajustar su escala');
+
+});
+PARTES.push(async ({ dir, abre, foto, guardado, doc }) => {
+  let e, n; const p = await abre(); await toque(p, guardado);
+  // guardar versión, vaciar, volver
+  await p.click('#versiones'); await p.fill('dialog input', 'Prueba verde'); await p.click('dialog button:text-is("Guardar versión")'); await p.waitForSelector('dialog', { state: 'hidden' });
+  n = (await doc()).items.length;
+  await p.click('#vaciar'); await foto(p, 'vaciar'); await p.click('dialog button:has-text("Vaciarlo todo")'); await p.waitForFunction(() => /Casa vacía/.test(document.querySelector('#aviso').textContent)); await guardado(p);
+  e = await doc(); assert.deepEqual([e.items.length, Object.keys(e.paredes).length], [0, 0]); await foto(p, 'vacia'); paso('vaciar la casa');
+  await p.click('#versiones'); await p.waitForSelector('.linea:has-text("Antes de vaciar")'); await foto(p, 'versiones'); await p.click('.linea:has-text("Prueba verde") button:text-is("Abrir")'); await guardado(p);
+  assert.equal((await doc()).items.length, n); paso('recuperar una versión');
+
+  // se abre como se dejó, también en otro dispositivo; y avisa si hay conflicto
+  await p.click('[data-v=p]'); await foto(p, 'primera'); await p.waitForTimeout(1200);
+  const q = await abre();
+  assert.equal(await q.getAttribute('[data-v=p]', 'aria-pressed'), 'true'); paso('se abre tal y como se dejó');
+  await q.click('#nombres'); await p.click('#nombres'); await q.waitForTimeout(900); assert.equal(await p.isVisible('dialog'), false);
+  await toque(q, guardado); await p.click('.poner:has-text("Butaca")'); await p.waitForSelector('dialog h2:has-text("otro dispositivo")'); paso('avisa si se ha cambiado en otro dispositivo');
+
+});
+PARTES.push(async ({ dir, abre, foto, guardado, doc }) => {
+  const m = await abre({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+  // móvil
+  await m.click('[data-v=b]'); await m.click('#centrar', { force: true }).catch(() => m.evaluate(() => document.querySelector('#centrar').click())); await foto(m, 'movil'); await m.click('#abrirCatalogo'); await m.waitForTimeout(400); await foto(m, 'movil-catalogo'); await m.click('.poner:has-text("Puf")'); await m.waitForSelector('#ficha:not([hidden])'); await foto(m, 'movil-ficha'); paso('en el móvil');
+});
+PARTES.push(async ({ dir, abre, foto, guardado, doc }) => {
+  const q = await abre();
+  // paseo
+  await q.click('[data-v=todo]'); await foto(q, 'entera'); await q.click('[data-v=b]'); await q.click('#pasear'); await q.waitForTimeout(500); await foto(q, 'paseo'); await q.keyboard.down('w'); await q.waitForTimeout(900); await q.keyboard.up('w'); await foto(q, 'paseo2'); paso('pasear por dentro');
+});
+
+const r = await Promise.allSettled(PARTES.map(bloque)); await nav.close();
+for (const x of r) if (x.status === 'rejected') { console.error(x.reason); process.exitCode = 1; }
+console.log(process.exitCode ? 'HAY FALLOS' : 'Todo bien, sin errores en la consola');

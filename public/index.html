@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Lepola 8</title>
+<link rel="stylesheet" href="app.css">
+<link rel="icon" href="icono.svg">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#e6eaee">
+</head>
+<body>
+<canvas id="lienzo" tabindex="0" aria-label="Plano 3D de la casa"></canvas>
+<div id="rotulos" aria-hidden="true"></div>
+<header id="barra">
+  <strong>Lepola 8</strong>
+  <div class="segmento" id="plantas" role="group" aria-label="Qué se ve">
+    <button data-v="b">Planta baja</button><button data-v="p">Primera</button><button data-v="todo">Entera</button>
+  </div>
+  <button id="pasear">Pasear</button>
+  <span class="hueco"></span>
+  <span id="guardado" role="status"></span>
+  <button id="deshacer" class="icono" title="Deshacer (Ctrl+Z)" aria-label="Deshacer"><svg viewBox="0 0 24 24"><path d="M9 7 4 12l5 5M4 12h10a6 6 0 0 1 0 12"/></svg></button>
+  <button id="rehacer" class="icono" title="Rehacer (Ctrl+Mayús+Z)" aria-label="Rehacer"><svg viewBox="0 0 24 24"><path d="m15 7 5 5-5 5M20 12H10a6 6 0 0 0 0 12"/></svg></button>
+  <button id="versiones">Versiones</button>
+  <button id="vaciar">Vaciar</button>
+</header>
+<aside id="catalogo" aria-label="Muebles">
+  <button class="primario" id="subir">Subir foto o modelo 3D</button>
+  <input type="file" id="fichero" accept="image/*,.glb,.gltf,.obj,.fbx,.stl" hidden>
+  <div id="grupos" role="tablist"></div>
+  <div id="lista"></div>
+</aside>
+<button id="abrirCatalogo" class="primario">Añadir muebles</button>
+<section id="ficha" aria-label="Lo que has seleccionado" hidden></section>
+<div id="vista">
+  <label for="corte">Paredes</label><input type="range" id="corte" min="0.3" max="2.7" step="0.1">
+  <button id="nombres" aria-pressed="true">Nombres</button>
+  <button id="centrar">Centrar</button>
+</div>
+<div id="mando" hidden><i></i></div>
+<div id="aviso" role="status"></div>
+<dialog id="dialogo"></dialog>
+<script type="module" src="app.js"></script>
+</body>
+</html>
