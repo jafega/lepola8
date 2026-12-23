@@ -91,6 +91,14 @@ PARTES.push(async ({ dir, abre, foto, guardado, doc }) => {
   await p.click('#versiones'); await p.waitForSelector('.linea:has-text("Antes de vaciar")'); await foto(p, 'versiones'); await p.click('.linea:has-text("Prueba verde") button:text-is("Abrir")'); await guardado(p);
   assert.equal((await doc()).items.length, n); paso('recuperar una versión');
 
+  // actualizar una versión que ya existe y guardar otra nueva
+  const lista = async () => (await (await fetch(p.url() + 'api/versiones')).json()), nV = (await lista()).length;
+  await p.click('.poner:has-text("Butaca")'); await guardado(p); await p.keyboard.press('Escape'); await p.click('#versiones'); await foto(p, 'actualizar'); await p.click('dialog button:text-is("Guardar los cambios en esta versión")'); await p.waitForSelector('dialog', { state: 'hidden' });
+  const v = (await lista()).find((x) => x.nombre === 'Prueba verde'), leeV = async (i) => (await (await fetch(p.url() + 'api/doc/version-' + i)).json()).datos.estado.items.length; assert.equal((await lista()).length, nV); assert.equal(await leeV(v.id), n + 1);
+  await p.click('#versiones'); await p.fill('dialog input', 'Otra'); await p.click('dialog button:text-is("Guardar como nueva")'); await p.waitForSelector('dialog', { state: 'hidden' }); assert.equal((await lista()).length, nV + 1);
+  await p.click('.poner:has-text("Puf")'); await guardado(p); await p.keyboard.press('Escape'); await p.click('#versiones'); const s = p.locator('.linea:has-text("Prueba verde")'); await s.locator('button:text-is("Sobrescribir")').click(); assert.equal(await leeV(v.id), n + 1); await s.locator('button:text-is("¿Reemplazar?")').click(); await p.waitForSelector('dialog', { state: 'hidden' });
+  assert.deepEqual([await leeV(v.id), (await lista()).length], [n + 2, nV + 1]); paso('actualizar una versión o guardar otra nueva'); await guardado(p);
+
   // se abre como se dejó, también en otro dispositivo; y avisa si hay conflicto
   await p.click('[data-v=p]'); await foto(p, 'primera'); await p.waitForTimeout(1200);
   const q = await abre();
@@ -142,6 +150,9 @@ const TIENDA = async ({ dir, url, abre, foto, guardado, doc }) => {
   assert.equal(await p.getAttribute('.tienda a', 'href'), 'https://tienda.example/butaca'); await p.click('#ficha summary:has-text("Tapicería")'); await p.locator('#ficha details[open] [title="Salvia"]').first().click(); await guardado(p); assert.deepEqual((await doc()).items.at(-1).partes, { tela: '#a9b7a0' }); await foto(p, 'partes'); paso('cambiar el color de cada parte');
   const viejo = e.archivo; await p.fill('#ficha textarea', 'Más alta'); await p.click('#ficha button:text-is("Pedir cambio")'); await p.waitForFunction((v) => fetch('api/doc/actual').then((r) => r.json()).then((d) => d.datos.estado.items.at(-1).archivo !== v && !d.datos.estado.items.at(-1).espera), viejo, { polling: 500 });
   await p.click('#ficha button:text-is("Modelo anterior")'); await guardado(p); assert.equal((await doc()).items.at(-1).archivo, viejo); paso('pedir un cambio y volver al anterior');
+  // con palabras
+  await p.keyboard.press('Escape'); await p.evaluate(() => { document.querySelector('#aviso').textContent = ''; }); await p.click('#subir'); await p.click('dialog button:text-is("Describirlo con palabras")'); await p.fill('dialog textarea', 'Una butaca morada con patas de madera'); await p.locator('dialog input[type=number]').first().fill('90'); await foto(p, 'describir'); await p.click('dialog button:text-is("Que lo construya Claude")'); await p.waitForSelector('dialog', { state: 'hidden' }); await foto(p, 'cartel'); await listo(); await guardado(p);
+  e = (await doc()).items.at(-1); assert.deepEqual([e.modo, e.ext, e.w, e.nombre, e.espera], ['modelo', 'piezas', .9, 'Butaca', undefined]); paso('un mueble descrito con palabras');
   // si se cierra a medias, aparece hecho al volver
   await p.keyboard.press('Escape'); await p.setInputFiles('#fichero', join(dir, 'foto.png')); await p.waitForSelector('.previa canvas'); await p.click('dialog button:text-is("Que lo construya Claude")'); await p.waitForSelector('dialog', { state: 'hidden' }); await guardado(p); await p.close();
   const q = await abre(); await q.waitForFunction(() => /Claude ha terminado/.test(document.querySelector('#aviso').textContent)); await guardado(q); assert.equal((await doc()).items.at(-1).modo, 'modelo'); paso('lo termina aunque se cierre la página');

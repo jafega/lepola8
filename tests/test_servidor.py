@@ -173,6 +173,8 @@ class Pruebas(unittest.TestCase):
         resp.write_text(json.dumps({"ok": True, "texto": "Aquí va:\n```json\n" + json.dumps(m) + "\n```"})); p.with_suffix(".en-curso").unlink()
         r = mira(); self.assertEqual((r["estado"], r["medidas"]), ("hecho", [.5, .5, .8])); self.assertEqual(mira(), r); self.assertFalse(resp.exists())
         self.assertEqual(json.loads(self.pide("api/archivos/" + r["archivo"])[1]), m)
+        t3 = self.orden("muebles", idea="Una mesa ovalada de nogal")[1]["id"]
+        d3 = json.loads((self.buzon / "peticiones" / f"{t3}.json").read_text()); self.assertEqual(d3["imagenes"], []); self.assertTrue(d3["texto"].endswith("Una mesa ovalada de nogal")); self.assertNotIn("<tienda>", d3["texto"])
         t2 = self.orden("muebles", fotos=[a], anterior=r["archivo"], cambio="Más alta")[1]["id"]
         (self.buzon / "respuestas" / f"{t2}.json").write_text(json.dumps({"ok": True, "texto": '{"piezas": "no"}'}))
         self.assertEqual(mira(t2)["estado"], "error")

@@ -408,13 +408,22 @@ const fecha = (t) => new Date(t).toLocaleString('es-ES', { day: 'numeric', month
 $('#versiones').onclick = async () => {
   let vs; try { vs = await alm.versiones(); } catch (e) { return aviso(e.message); }
   const n = h('input', { type: 'text', placeholder: 'Por ejemplo: salón verde', maxLength: 60, 'aria-label': 'Nombre de la versión' });
-  const guardaV = async () => { try { await alm.guardaVersion({ nombre: n.value.trim() || 'Versión del ' + fecha(Date.now()), fecha: Date.now(), mini: captura(), estado }); dlg.close(); aviso('Versión guardada.'); } catch (e) { aviso(e.message || 'No se ha podido guardar.'); } };
+  // estado.version recuerda en qué versión se está trabajando, para proponer actualizarla
+  const guardaV = async (sobre) => {
+    const v = { id: sobre?.id, nombre: n.value.trim() || sobre?.nombre || 'Versión del ' + fecha(Date.now()), fecha: Date.now(), mini: captura() }, antes = estado.version;
+    if (!v.id) { delete v.id; v.id = nuevoId() + nuevoId(); } estado.version = v.id;
+    try { await alm.guardaVersion({ ...v, estado }); foto = JSON.stringify(estado); guarda(); dlg.close(); aviso(sobre ? `«${v.nombre}» actualizada con la casa como está ahora.` : 'Versión guardada.'); }
+    catch (e) { if (antes) estado.version = antes; else delete estado.version; aviso(e.message || 'No se ha podido guardar.'); }
+  };
+  const actual = vs.find((v) => v.id === estado.version);
   n.addEventListener('keydown', (e) => { if (e.key === 'Enter') guardaV(); });
-  const abre = async (v) => { try { const d = await alm.version(v.id); dlg.close(); carga(d.estado, `Has abierto «${v.nombre}».`); } catch { aviso('No he podido abrir esa versión.'); } };
+  const abre = async (v) => { try { const d = await alm.version(v.id); dlg.close(); carga({ ...d.estado, version: v.id }, `Has abierto «${v.nombre}».`); } catch { aviso('No he podido abrir esa versión.'); } };
+  const encima = (v) => { const b = h('button', { title: `Guardar la casa de ahora encima de «${v.nombre}»`, onclick: () => { if (b.dataset.seguro) { b.disabled = true; guardaV(v).then(() => { b.disabled = false; }); } else { b.dataset.seguro = 1; b.textContent = '¿Reemplazar?'; } } }, 'Sobrescribir'); return b; };
   const linea = (v) => { const b = h('button', { className: 'peligro', onclick: async () => { if (b.dataset.seguro) { try { await alm.borraVersion(v.id); l.remove(); } catch (e) { aviso(e.message); } } else { b.dataset.seguro = 1; b.textContent = '¿Seguro?'; } } }, 'Borrar');
-    const l = h('div', { className: 'linea' }, v.mini?.startsWith('data:image/') && h('img', { src: v.mini, alt: '' }), h('div', {}, h('b', {}, v.nombre), h('small', {}, fecha(v.fecha))), h('button', { onclick: () => abre(v) }, 'Abrir'), b); return l; };
-  dialogo('Versiones', 'Guarda la casa como está ahora para comparar. Al abrir una versión sustituye a lo que ves; puedes volver con Deshacer.', [['Cerrar']], h('div', {},
-    h('div', { className: 'fila' }, n, h('button', { className: 'primario', onclick: guardaV }, 'Guardar versión')),
+    const l = h('div', { className: 'linea' }, v.mini?.startsWith('data:image/') && h('img', { src: v.mini, alt: '' }), h('div', {}, h('b', {}, v.nombre), h('small', {}, fecha(v.fecha))), h('button', { onclick: () => abre(v) }, 'Abrir'), encima(v), b); return l; };
+  dialogo('Versiones', 'Guarda la casa como está ahora en una versión nueva, o encima de una que ya tengas. Al abrir una versión sustituye a lo que ves; puedes volver con Deshacer.', [['Cerrar']], h('div', {},
+    h('div', { className: 'junto' }, n, h('button', { className: 'primario', onclick: () => guardaV() }, actual ? 'Guardar como nueva' : 'Guardar versión')),
+    actual && h('p', { className: 'claude' }, h('b', {}, `Estás en «${actual.nombre}»`), h('button', { className: 'ancho', onclick: () => guardaV({ ...actual }) }, 'Guardar los cambios en esta versión')),
     h('div', { className: 'lineas' }, vs.map(linea), h('div', { className: 'linea' }, h('div', {}, h('b', {}, 'Como en el plano'), h('small', {}, 'La distribución que dibujó el estudio')), h('button', { onclick: () => { dlg.close(); carga(inicial(), 'Distribución del plano.'); } }, 'Abrir')))));
 };
 
@@ -476,7 +485,7 @@ async function encarga(c, pedido) {                   // manda el pedido y apunt
 function resuelve() {                                 // los que esperaban a Claude y ya tienen su modelo
   let n = 0; for (const it of estado.items) {
     if (!it.espera) continue; const c = biblioteca.cosas.find((x) => x.id === it.cosa); if (!c || c.tarea || c.error || c.modo !== 'modelo') continue;
-    if (it.espera === 'todo') [it.w, it.d, it.h] = c.m; it.modo = 'modelo'; it.archivo = c.archivo; it.ext = c.ext; delete it.espera; n++;
+    if (it.espera === 'todo') { [it.w, it.d, it.h] = c.m; it.nombre = c.nombre; } it.modo = 'modelo'; it.archivo = c.archivo; it.ext = c.ext; delete it.espera; n++;
   } return n;
 }
 function refresca() { if (resuelve()) { foto = JSON.stringify(estado); aplica(); guarda(); } else ficha(); }
@@ -489,11 +498,11 @@ async function mira3D() {
       let n = { error: r.error || 'No ha salido.' };
       if (r.estado === 'hecho') try {
         const m = await leeModelo(await alm.archivo(r.archivo), 'piezas'), s = c.pedido?.medidas || [], total = r.medidas.map((v, i) => s[i] || v);
-        n = { modo: 'modelo', ext: 'piezas', archivo: r.archivo, mini: retrata(m.objeto), m: c.pedido?.cambio ? c.m : total, anterior: c.pedido?.cambio ? c.archivo : undefined, error: undefined };
+        n = { modo: 'modelo', ext: 'piezas', archivo: r.archivo, mini: retrata(m.objeto), m: c.pedido?.cambio ? c.m : total, anterior: c.pedido?.cambio ? c.archivo : undefined, error: undefined, ...(c.sinNombre && { nombre: String(r.nombre || c.nombre).slice(0, 40), sinNombre: undefined }) };
       } catch (e) { console.error(e); n = { error: 'El modelo ha llegado mal. Vuelve a intentarlo.' }; }
       while (gesto) await new Promise((ok) => setTimeout(ok, 300));
       await cambiaBiblio((b) => { const x = b.cosas.find((y) => y.id === c.id); if (x && x.tarea === t) { Object.assign(x, n); delete x.tarea; } });
-      refresca(); aviso(n.error ? `«${c.nombre}»: ${n.error}` : `Claude ha terminado «${c.nombre}».`);
+      refresca(); aviso(n.error ? `«${c.nombre}»: ${n.error}` : `Claude ha terminado «${n.nombre || c.nombre}».`);
     }
   } catch (e) { if (e instanceof SinSesion) return; }
   vigila();
@@ -525,9 +534,29 @@ function traer(que, alTener, enlace) {
   const m = que === 'mueble', fich = $('#fichero'); fich.accept = m ? 'image/*,.glb,.gltf,.obj,.fbx,.stl' : 'image/*'; fich.multiple = m;
   dialogo(m ? 'Añadir un mueble tuyo' : 'Añadir un patrón o una baldosa', null, [['Cancelar']], h('div', {},
     ajustes.enlaces && [h('label', { className: 'campo' }, m ? 'Enlace del producto en la tienda' : 'Enlace de la baldosa, el papel o la tela', h('div', { className: 'junto' }, u, b)), mal, h('p', { className: 'o' }, 'o')] || h('p', { className: 'claude' }, h('b', {}, 'Los enlaces aún no funcionan aquí'), 'Esta es la copia en un fichero. Para traer un producto con su enlace, o que Claude lo construya en 3D, hay que abrir la web publicada. Aquí puedes subir una foto o un modelo 3D.'),
+    m && ajustes.claude && h('button', { className: 'ancho', onclick: describe }, 'Describirlo con palabras'), m && ajustes.claude && h('p', { className: 'o' }, 'o'),
     h('button', { className: 'ancho', onclick: () => fich.click() }, m ? 'Elegir fotos o un modelo 3D' : 'Elegir una foto'),
-    h('p', { className: 'sep' }, m ? (ajustes.claude ? 'Con un enlace o con fotos, Claude construye el mueble en 3D. Si tienes varias fotos (de frente, de lado), elígelas juntas. También valen modelos GLB, OBJ, FBX o STL.' : 'Valen fotos y modelos GLB, OBJ, FBX o STL.') : 'Vale la foto de una baldosa, un papel pintado, una tela o una madera, aunque esté algo torcida.')));
+    h('p', { className: 'sep' }, m ? (ajustes.claude ? 'Con un enlace, con fotos o con lo que le cuentes, Claude construye el mueble en 3D. Si tienes varias fotos (de frente, de lado), elígelas juntas. También valen modelos GLB, OBJ, FBX o STL.' : 'Valen fotos y modelos GLB, OBJ, FBX o STL.') : 'Vale la foto de una baldosa, un papel pintado, una tela o una madera, aunque esté algo torcida.')));
   if (enlace) b.click();
+}
+function describe() {                                 // un mueble inventado: Claude lo hace solo con el texto
+  const t = h('textarea', { rows: 5, maxLength: 2000, placeholder: 'Por ejemplo: una mesa de comedor ovalada de nogal para seis, con una pata central de listones y el canto redondeado', 'aria-label': 'Cómo es el mueble' }), n = h('input', { type: 'text', maxLength: 40, placeholder: 'Si lo dejas en blanco, se lo pone Claude' }), cs = ['Ancho', 'Fondo', 'Alto'].map((x) => campoN(x, null));
+  const b = h('button', { className: 'primario', onclick: async () => {
+    const idea = t.value.trim(); if (!idea) return t.focus(); b.disabled = true; b.textContent = 'Pidiéndolo…';
+    try {
+      const nom = n.value.trim(), m = cs.map(([, i]) => metros(i, null)), tipo = PISTAS.find(([q]) => q.test(idea.toLowerCase()))?.[1], de = TIPOS[tipo]?.m || [1, 1, 1], w = m[0] || de[0], a = Math.max(.3, m[2] || de[2]), cartel = tarjeta(nom || idea, w / a);
+      const archivo = await alm.subeArchivo(await aBlob(cartel)), pedido = { nombre: nom, medidas: m, fotos: [], idea }, tarea = await alm.pideMueble(pedido);
+      const c = { id: nuevoId(), nombre: nom || (idea.length > 38 ? idea.slice(0, 37).trim() + '…' : idea), sinNombre: !nom || undefined, modo: 'recorte', archivo, mini: miniatura(cartel), m: [w, .02, a].map((v) => +v.toFixed(3)), idea, pedido, tarea };
+      if (!await meteCosa(c)) throw new Error('No se ha podido guardar.'); grupo = 'Mis cosas'; catalogo(); dlg.close(); ponCosa(c); vigila(); aviso('Claude ya está con él. Mientras tanto verás un cartel en su sitio.');
+    } catch (e) { aviso(e.message || 'No he podido pedírselo a Claude.'); b.disabled = false; b.textContent = 'Que lo construya Claude'; }
+  } }, 'Que lo construya Claude');
+  dialogo('Describe el mueble', 'Cuenta qué es, su forma, los materiales y los colores. Cuanto más concreto, más se parecerá a lo que imaginas.', null, h('div', {}, h('label', { className: 'campo' }, 'Cómo es', t), h('label', { className: 'campo' }, 'Nombre', n), h('div', { className: 'medidas campo' }, cs.map(([l]) => l)), h('p', { className: 'sep' }, 'En cm. Deja en blanco las que no sepas y Claude las calculará.'), h('div', { className: 'pie' }, h('button', { onclick: () => traer('mueble') }, 'Atrás'), b))); t.focus();
+}
+function tarjeta(texto, asp) {                        // lo que ocupa el sitio mientras Claude trabaja
+  asp = Math.min(4, Math.max(.4, asp)); const c = document.createElement('canvas'); c.width = Math.round(400 * Math.sqrt(asp)); c.height = Math.round(400 / Math.sqrt(asp)); const x = c.getContext('2d'), W = c.width, H = c.height, f = Math.round(Math.min(W, H) / 9);
+  x.fillStyle = '#e6ecfd'; x.fillRect(0, 0, W, H); x.strokeStyle = '#2247d9'; x.lineWidth = 8; x.setLineDash([24, 16]); x.strokeRect(10, 10, W - 20, H - 20); x.fillStyle = '#1b2430'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.font = `600 ${f}px Inter, sans-serif`;
+  const ls = ['']; for (const p of texto.split(/\s+/)) { const j = (ls.at(-1) + ' ' + p).trim(); if (ls.at(-1) && x.measureText(j).width > W - 60) ls.push(p); else ls[ls.length - 1] = j; } if (ls.length > 4) { ls.length = 4; ls[3] += '…'; }
+  ls.forEach((l, i) => x.fillText(l, W / 2, H / 2 + (i - (ls.length - 1) / 2) * f * 1.25, W - 50)); return c;
 }
 async function porEnlace(url, dest) {
   const d = await alm.enlace(url), nombre = d.titulo.slice(0, 40).trim() || 'Mueble', sigue = () => { if (!dlg.open || destino !== dest) throw new Error('Cancelado.'); };
