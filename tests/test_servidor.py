@@ -31,7 +31,7 @@ class Pruebas(unittest.TestCase):
         cls.buzon = Path(cls.tmp.name) / "buzon"
         for d in ("peticiones", "respuestas"):
             (cls.buzon / d).mkdir(parents=True)
-        os.environ.update(LEPOLA_BUZON=str(cls.buzon), LEPOLA_DIR=cls.tmp.name, LEPOLA_PORT="0", LEPOLA_SESION_URL=f"http://127.0.0.1:{cls.robbie.server_port}/api/sesion")
+        os.environ.update(LEPOLA_CLAVE="0000", LEPOLA_BUZON=str(cls.buzon), LEPOLA_DIR=cls.tmp.name, LEPOLA_PORT="0", LEPOLA_SESION_URL=f"http://127.0.0.1:{cls.robbie.server_port}/api/sesion")
         os.environ.pop("LEPOLA_SIN_SESION", None)
         sys.path.insert(0, str(Path(__file__).parent.parent / "server"))
         spec = importlib.util.spec_from_file_location("srv", Path(__file__).parent.parent / "server/lepola_server.py")
@@ -199,6 +199,41 @@ class Pruebas(unittest.TestCase):
         bomba = "<defs><circle id='a0' r='1'/>" + "".join(f"<g id='a{i + 1}'>" + f"<use href='#a{i}'/>" * 10 + "</g>" for i in range(9)) + "</defs><use href='#a9'/>"
         for mal in (bomba, "<g id='a'><use href='#a'/></g>", "<g>", "<!DOCTYPE x><g/>", "", 3): self.assertEqual(responde({"ancho": 265, "alto": 300, "svg": mal})[1]["estado"], "error")
         self.assertEqual(responde({"ancho": 1, "alto": 300, "svg": "<g/>"})[1]["estado"], "error")
+
+
+    def entra(self, clave, ip, **cab):
+        return self.pide("api/entrar", "POST", json.dumps({"clave": clave}).encode(), token=None, X_Forwarded_For=ip, **cab)
+
+    def test_codigo_de_la_casa(self):
+        c, _, h = self.entra("1234", "203.0.113.1")
+        self.assertEqual(c, 401); self.assertIsNone(h["Set-Cookie"])
+        c, _, h = self.entra("0000", "203.0.113.1")
+        self.assertEqual(c, 200)
+        cookie = h["Set-Cookie"]
+        self.assertTrue(cookie.startswith("lepola8=")); self.assertIn("Path=/lepola8;", cookie)
+        for x in ("HttpOnly", "SameSite=Strict", "Secure"): self.assertIn(x, cookie)
+        token = cookie.split(";")[0].split("=", 1)[1]
+        r = urllib.request.Request(f"http://{self.host}/lepola8/api/versiones", headers={"Cookie": f"lepola8={token}"})
+        with urllib.request.urlopen(r) as x:
+            self.assertEqual(x.status, 200)
+        # la cookie de la casa no se confunde con la de Robbie
+        self.assertEqual(self.pide("api/versiones", token=token)[0], 401)
+        # sigue valiendo tras reiniciar (se guarda en sesiones.json, solo la huella)
+        self.srv.CASA = None
+        self.assertTrue(self.srv.sesion_casa(token))
+        self.assertNotIn(token, (Path(self.tmp.name) / "sesiones.json").read_text())
+        self.assertFalse(self.srv.sesion_casa("z" * 43))
+
+    def test_codigo_de_la_casa_origen_y_limite(self):
+        self.assertEqual(self.entra("0000", "203.0.113.2", Origin="https://otro.example")[0], 403)
+        for _ in range(10):
+            self.assertEqual(self.entra("9999", "203.0.113.3")[0], 401)
+        self.assertEqual(self.entra("0000", "203.0.113.3")[0], 429)
+        self.assertEqual(self.entra("0000", "203.0.113.4")[0], 200)
+
+    def test_entrada_solo_habla_con_la_casa(self):
+        h = self.pide("", token=None)[2]
+        self.assertIn(f"connect-src https://{self.host}/lepola8/api/entrar;", h["Content-Security-Policy"])
 
 
 if __name__ == "__main__":
