@@ -2,13 +2,15 @@
 Servidor de la casa 3D: https://robbiethebot.me/lepola8/ (detrás de Caddy), en 127.0.0.1:8900.
 
 - Sirve la página y guarda el estado, las versiones, los muebles subidos y sus ficheros en LEPOLA_DIR.
-- La entrada es la misma que la de la web de Robbie: se pregunta a robbie-web si la cookie es válida.
+- Se entra con el código propio de la casa (LEPOLA_CLAVE), que da una cookie que solo vale en /lepola8/,
+  o con la sesión de la web de Robbie (se pregunta a robbie-web si su cookie es válida).
   Sin sesión solo se ve la pantalla del código.
 - Lee páginas de tiendas (tienda.py) y pide muebles 3D al Claude de Robbie a través de un buzón (claude.py).
 
 Solo librería estándar.
 """
 import hashlib
+import hmac
 import json
 import os
 import re
@@ -42,6 +44,38 @@ TIPOS = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=u
 ABIERTOS = {"login.html", "login.js", "app.css", "icono.svg", "manifest.json"}
 LOCK = threading.Lock()
 SESIONES: dict[str, float] = {}                                    # huella de la cookie -> válida hasta
+CLAVE = os.environ.get("LEPOLA_CLAVE", "")                         # código propio de la casa; vacío: solo el de Robbie
+COOKIE_CASA = "lepola8"                                            # con Path=/lepola8: no abre nada más de la web
+DURA_CASA = 30 * 86400
+CASA: dict[str, float] | None = None                               # huella del token -> válida hasta (DIR/sesiones.json)
+FALLOS: dict[str, list[float]] = {}                                # ip -> códigos incorrectos en los últimos 10 min
+
+
+def _casa() -> dict:
+    global CASA
+    if CASA is None:
+        try:
+            CASA = {k: float(v) for k, v in json.loads((DIR / "sesiones.json").read_text()).items()}
+        except (OSError, ValueError, AttributeError):
+            CASA = {}
+    return CASA
+
+
+def sesion_casa(token: str) -> bool:
+    if not CLAVE or not re.fullmatch(r"[A-Za-z0-9_-]{20,100}", token):
+        return False
+    with LOCK:
+        return _casa().get(hashlib.sha256(token.encode()).hexdigest(), 0) > time.time()
+
+
+def nueva_sesion_casa() -> str:
+    token, ahora = secrets.token_urlsafe(32), time.time()
+    with LOCK:
+        vivas = {k: t for k, t in _casa().items() if t > ahora}
+        vivas[hashlib.sha256(token.encode()).hexdigest()] = ahora + DURA_CASA
+        escribir(DIR / "sesiones.json", json.dumps(vivas).encode())
+        CASA.clear(); CASA.update(vivas)
+    return token
 
 
 def sesion_valida(token: str) -> bool:
@@ -86,21 +120,28 @@ class Lepola(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
-    def _token(self) -> str:
+    def _token(self, nombre: str = COOKIE) -> str:
         for parte in (self.headers.get("Cookie") or "").split(";"):
             k, _, v = parte.strip().partition("=")
-            if k == COOKIE:
+            if k == nombre:
                 return v
         return ""
 
+    def _dentro(self) -> bool:
+        return sesion_casa(self._token(COOKIE_CASA)) or sesion_valida(self._token())
+
+    def _mismo_origen(self) -> bool:
+        origen, host = self.headers.get("Origin", ""), self.headers.get("Host", "")
+        return self.headers.get("X-Lepola") == "1" and origen in (f"https://{host}", f"http://{host}" if SIN_SESION else "")
+
     def _csp(self, login: bool) -> str:
         # Vive en el mismo dominio que la web de Robbie: con las rutas acotadas, ningún script de esta página
-        # puede cargar código ni llamar a nada de fuera de /lepola8/ (salvo /login, y solo en la entrada).
+        # puede cargar código ni llamar a nada de fuera de /lepola8/ (en la entrada, solo a api/entrar).
         h = self.headers.get("Host", "")
         h = h if re.fullmatch(r"[A-Za-z0-9.:-]{1,100}", h) else "robbiethebot.me"
         o = f"{'http' if SIN_SESION else 'https'}://{h}"
         aqui = f"{o}{BASE}/"
-        con = f"{o}/login" if login else f"{aqui} blob: data:"
+        con = f"{aqui}api/entrar" if login else f"{aqui} blob: data:"
         return (f"default-src 'none'; script-src {aqui}{'' if login else ' blob: ' + chr(39) + 'wasm-unsafe-eval' + chr(39)}; "
                 f"style-src {aqui}; connect-src {con}; img-src {aqui} data: blob:; worker-src blob:; manifest-src {aqui}; "
                 "form-action 'none'; frame-ancestors 'none'; base-uri 'none'")
@@ -143,7 +184,7 @@ class Lepola(BaseHTTPRequestHandler):
         ruta = ruta[len(BASE) + 1:]
         if ruta in ABIERTOS:
             return self._publico(ruta)
-        if not sesion_valida(self._token()):
+        if not self._dentro():
             return self._publico("login.html") if ruta == "" else self._json({"error": "sin sesión"}, 401)
         if ruta == "":
             return self._publico("index.html")
@@ -176,10 +217,9 @@ class Lepola(BaseHTTPRequestHandler):
 
     def _entra(self, maximo: int) -> int | None:
         """Comprueba quién escribe y cuánto. Devuelve el tamaño del cuerpo, o None si ya ha respondido."""
-        origen, host = self.headers.get("Origin", ""), self.headers.get("Host", "")
-        if self.headers.get("X-Lepola") != "1" or origen not in (f"https://{host}", f"http://{host}" if SIN_SESION else ""):
+        if not self._mismo_origen():
             return self._corta("petición no válida", 403)
-        if not sesion_valida(self._token()):
+        if not self._dentro():
             return self._corta("sin sesión", 401)
         try:
             n = int(self.headers.get("Content-Length") or 0)
@@ -246,7 +286,41 @@ class Lepola(BaseHTTPRequestHandler):
             return self._enviar(200, tienda.trae(str(d.get("url") or "")[:3000]), "application/octet-stream")
         return self._json({"id": claude.pide(d, DIR / "archivos")})
 
+    def _entrar(self):
+        """Código propio de la casa -> cookie que solo vale en /lepola8/. 10 fallos por IP cada 10 minutos."""
+        if not self._mismo_origen():
+            return self._corta("petición no válida", 403)
+        if not CLAVE:
+            return self._corta("Entra con tu código de Robbie en robbiethebot.me.", 403)
+        ip = (self.headers.get("X-Forwarded-For") or self.client_address[0]).split(",")[-1].strip()
+        ahora = time.time()
+        with LOCK:
+            for k in [k for k, v in FALLOS.items() if not v or v[-1] < ahora - 600]:
+                FALLOS.pop(k, None)
+            recientes = [t for t in FALLOS.get(ip, []) if t > ahora - 600]
+        if len(recientes) >= 10:
+            return self._corta("Demasiados intentos. Prueba dentro de unos minutos.", 429)
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            n = -1
+        if not 0 < n <= 1024:
+            return self._corta("datos no válidos", 400)
+        try:
+            clave = str(json.loads(self.rfile.read(n)).get("clave", ""))
+        except (ValueError, AttributeError, UnicodeError):
+            return self._json({"error": "datos no válidos"}, 400)
+        if not hmac.compare_digest(clave.encode(), CLAVE.encode()):
+            with LOCK:
+                FALLOS[ip] = recientes + [ahora]
+            return self._json({"error": "Código incorrecto."}, 401)
+        cookie = (f"{COOKIE_CASA}={nueva_sesion_casa()}; Path={BASE}; Max-Age={DURA_CASA}; HttpOnly; SameSite=Strict"
+                  + ("" if SIN_SESION else "; Secure"))
+        return self._enviar(200, b'{"ok":true}', "application/json; charset=utf-8", {"Set-Cookie": cookie})
+
     def do_POST(self):
+        if self.path == BASE + "/api/entrar":
+            return self._entrar()
         que = self.path.removeprefix(BASE + "/api/")
         n = self._entra(64 * 1024 if que in ("enlace", "traer", "muebles") else MAX_ARCHIVO)
         if n is None:
