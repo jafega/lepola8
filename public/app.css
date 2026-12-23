@@ -68,6 +68,9 @@ input[type=range] { accent-color:var(--azul); width:100%; }
 #vista { position:fixed; left:50%; transform:translateX(-50%); bottom:calc(12px + env(safe-area-inset-bottom)); display:flex; gap:8px; align-items:center; background:var(--papel); border-radius:var(--r); box-shadow:var(--sombra); padding:6px 8px 6px 14px; }
 #vista input { width:110px; }
 #fotos { position:fixed; left:50%; transform:translateX(-50%); bottom:calc(12px + env(safe-area-inset-bottom)); display:flex; gap:10px; align-items:center; background:var(--papel); border-radius:var(--r); box-shadow:var(--sombra); padding:6px 8px; }
+#conFoto { display:flex; align-items:center; gap:8px; }
+#conFoto i { width:34px; height:20px; border-radius:10px; background:#75808d; position:relative; transition:background .15s; } #conFoto i::after { content:''; position:absolute; left:2px; top:2px; width:16px; height:16px; border-radius:50%; background:#fff; transition:transform .15s; }
+#conFoto[aria-checked=true] i { background:var(--azul); } #conFoto[aria-checked=true] i::after { transform:translateX(14px); }
 #estadoFoto { color:var(--suave); font-size:13px; font-variant-numeric:tabular-nums; min-width:160px; white-space:nowrap; }
 #estadoFoto:empty { display:none; }
 #muneco { touch-action:none; cursor:grab; } #muneco svg,#llevado svg { fill:var(--azul); stroke:none; }

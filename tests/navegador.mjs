@@ -193,7 +193,9 @@ const FOTO = (async ({ abre, foto }) => {
   await p.waitForFunction(() => localStorage.getItem('lepola-foto') === 'probando', null, { timeout: 60000 }); await p.evaluate(() => document.querySelector('#pasear').click()); assert.equal(await p.evaluate(() => localStorage.getItem('lepola-foto')), 'si'); await p.evaluate(() => document.querySelector('#pasear').click());
   await p.waitForFunction(() => !document.querySelector('#guardaFoto').disabled, null, { timeout: 100000 }); assert.match(await p.textContent('#estadoFoto'), /Revelando la foto… \d+ %/); assert.equal(await p.evaluate(() => localStorage.getItem('lepola-foto')), 'si');
   const [d] = await Promise.all([p.waitForEvent('download'), p.evaluate(() => document.querySelector('#guardaFoto').click())]); assert.match(d.suggestedFilename(), /^lepola8-.*\.jpg$/);
-  await p.evaluate(() => document.querySelector('#conFoto').click()); assert.equal(await p.textContent('#estadoFoto'), ''); await p.evaluate(() => document.querySelector('#pasear').click()); assert.equal(await p.isHidden('#fotos'), true); paso('foto realista en el paseo');
+  await p.evaluate(() => document.querySelector('#conFoto').click()); assert.equal(await p.textContent('#estadoFoto'), ''); assert.equal(await p.getAttribute('#conFoto', 'aria-checked'), 'false'); await p.waitForTimeout(1500); assert.equal(await p.textContent('#estadoFoto'), ''); assert.equal(await p.evaluate(() => localStorage.getItem('lepola-foto')), 'no');
+  await p.evaluate(() => document.querySelector('#conFoto').click()); assert.equal(await p.getAttribute('#conFoto', 'aria-checked'), 'true'); await p.waitForFunction(() => /foto/i.test(document.querySelector('#estadoFoto').textContent), null, { timeout: 60000 });
+  await p.evaluate(() => document.querySelector('#pasear').click()); assert.equal(await p.isHidden('#fotos'), true); paso('foto realista en el paseo');
 });
 const TIENDA = async ({ dir, url, abre, foto, guardado, doc }) => {
   const p = await abre(), listo = () => p.waitForFunction(() => /Claude ha terminado/.test(document.querySelector('#aviso').textContent)); let e;
