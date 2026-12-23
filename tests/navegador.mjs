@@ -187,6 +187,20 @@ PARTES.push(async ({ abre, foto, guardado, doc }) => {
   await p.evaluate(async () => { for (let i = 0; i < 12; i++) await fetch('api/doc/version-autocopiavieja' + String.fromCharCode(97 + i), { method: 'PUT', headers: { 'X-Lepola': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ id: 'autocopiavieja' + String.fromCharCode(97 + i), nombre: 'Guardado automático', fecha: i, estado: {} }) }); });
   await p.reload(); await p.waitForSelector('#lista img', { state: 'attached' }); await toque(p, guardado); await p.click('#versiones'); await p.waitForSelector('.lineas h3'); assert.equal((await autos()).length, 10); assert.ok((await lista()).some((v) => v.nombre === 'Con butaca')); paso('lo que no se guarda se guarda solo');
 });
+PARTES.push(async ({ abre, foto, guardado, doc, url }) => {
+  // baño 1: la ducha y las demás paredes por separado, y estas partidas a 1,20 m. Lo pintado antes de partirlas no se pierde
+  let p = await abre(); await toque(p, guardado); const d = (await (await fetch(url + 'api/doc/actual')).json()).datos, viejo = { t: 'liso', c: '#c06c4c' }; d.estado.paredes = { 'bano1-0': viejo, 'salon-0': viejo };
+  await p.evaluate((d) => fetch('api/doc/actual', { method: 'PUT', headers: { 'X-Lepola': '1', 'Content-Type': 'application/json' }, body: JSON.stringify(d) }), d); await p.close(); p = await abre();
+  await p.selectOption('#habitacion', 'bano1'); await p.waitForTimeout(500); await foto(p, 'bano-antes'); const vistos = {};
+  const busca = async (quiero) => { for (let y = 130; y < 700; y += 40) for (let x = 500; x < 1200; x += 40) { await p.mouse.click(x, y); const t = await p.evaluate(() => document.querySelector('#ficha h2')?.textContent || ''); if (!t.startsWith('Pared') || vistos[t]) continue; vistos[t] = [x, y]; if (quiero(t)) return t; } return null; };
+  const pinta = async (color) => { const antes = (await doc()).paredes; await p.click(`#ficha [title="${color}"]`); await guardado(p); const e = (await doc()).paredes; return Object.keys(e).filter((k) => JSON.stringify(e[k]) !== JSON.stringify(antes[k]) && JSON.stringify(e[k]) !== JSON.stringify(viejo)).sort(); };
+  // la primera que se ve, de 1,20 para abajo, y la misma para arriba
+  assert.ok(await busca((t) => /para abajo/.test(t))); const uno = await pinta('Salvia'); assert.equal(uno.length, 1); let e = (await doc()).paredes; assert.equal(e['bano1-0'], undefined); for (const k of ['bano1-5', 'bano1-6', 'bano1-7']) if (!uno.includes(k)) assert.deepEqual(e[k], viejo); assert.deepEqual(e['salon-0'], viejo);
+  for (const k of Object.keys(vistos)) delete vistos[k]; assert.ok(await busca((t) => /para arriba/.test(t))); const dos = await pinta('Mostaza'); assert.equal(dos.length, 1); assert.notEqual(dos[0], uno[0]);
+  await p.click('#ficha button:text-is("Todo lo de arriba")'); assert.deepEqual(await pinta('Petróleo'), ['bano1-10', 'bano1-12', 'bano1-14', 'bano1-16', 'bano1-6']);
+  for (const k of Object.keys(vistos)) delete vistos[k]; assert.ok(await busca((t) => /^Pared de la ducha/.test(t))); const tres = await pinta('Marino'); assert.equal(tres.length, 1); assert.ok(['bano1-7', 'bano1-8'].includes(tres[0])); await foto(p, 'bano-ducha');
+  await p.click('#ficha button:text-is("Toda la ducha")'); await pinta('Terracota'); e = (await doc()).paredes; assert.deepEqual([e['bano1-7'].c, e['bano1-8'].c, e['bano1-6'].c], ['#c06c4c', '#c06c4c', '#2f5d68']); await foto(p, 'bano-final'); paso('baño 1: ducha y paredes por separado');
+});
 const FOTO = (async ({ abre, foto }) => {
   // pasear con la foto realista: se revela sola y se puede guardar
   const p = await abre({ conFoto: 1, viewport: { width: 330, height: 260 } }); await p.evaluate(() => document.querySelector('#pasear').click());

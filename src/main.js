@@ -52,6 +52,12 @@ function registra() {                                // apunta el cambio para de
   const s = JSON.stringify(estado); if (s === foto) return;
   pasado.push(foto); if (pasado.length > 80) pasado.shift(); futuro.length = 0; foto = s; botones(); guarda(); apuntaCopia();
 }
+// si una pared se ha partido en trozos en una versión nueva de la página, lo que tenía pintado pasa a todos sus trozos
+const PARTIDAS = plano.habitaciones.flatMap((r) => r.panos.filter((p) => p.antes));
+function alDia(e) {
+  const w = e.paredes; for (const p of PARTIDAS) if (w[p.antes] && !w[p.id]) w[p.id] = structuredClone(w[p.antes]);
+  for (const p of PARTIDAS) delete w[p.antes]; return e;
+}
 function va(de, a) { if (!de.length) return; a.push(foto); foto = de.pop(); estado = JSON.parse(foto); if (resuelve()) foto = JSON.stringify(estado); if (sel?.que === 'mueble' && !item(sel.id)) sel = null; aplica(); botones(); guarda(); apuntaCopia(); }
 function botones() { $('#deshacer').disabled = !pasado.length; $('#rehacer').disabled = !futuro.length; }
 const item = (id) => estado.items.find((i) => i.id === id);
@@ -100,7 +106,7 @@ document.addEventListener('visibilitychange', async () => {
   if (!lista) return;
   if (document.visibilityState === 'hidden') { if (tV) vistaYa({ alSalir: true }); if (pendiente) { clearTimeout(tG); guardaYa({ alSalir: true }); } copiaYa({ alSalir: true }); return; }
   if (pendiente || guardando || gesto || dlg.open) return;        // al volver, trae lo que se haya cambiado en otro sitio
-  try { const d = await alm.relee('actual'); if (d?.nuevo && !pendiente && !guardando && !gesto) { d.acepta(); copia = null; estado = { ...vacio(), ...d.datos.estado }; foto = JSON.stringify(estado); pasado.length = futuro.length = 0; if (sel?.que === 'mueble' && !item(sel.id)) sel = null; aplica(); botones(); aviso('He cargado los últimos cambios.'); } } catch { /* sin conexión: se queda como está */ }
+  try { const d = await alm.relee('actual'); if (d?.nuevo && !pendiente && !guardando && !gesto) { d.acepta(); copia = null; estado = alDia({ ...vacio(), ...d.datos.estado }); foto = JSON.stringify(estado); pasado.length = futuro.length = 0; if (sel?.que === 'mueble' && !item(sel.id)) sel = null; aplica(); botones(); aviso('He cargado los últimos cambios.'); } } catch { /* sin conexión: se queda como está */ }
 });
 addEventListener('beforeunload', (e) => { if (pendiente || guardando) e.preventDefault(); });
 
@@ -155,7 +161,7 @@ function marca() {
   const s = []; const seg = (a, b) => s.push(...a, ...b);
   if (sel?.que === 'pared') {
     const p = habDePano(sel.id).panos.find((q) => q.id === sel.id), c = COTA[habDePano(sel.id).planta], pl = habDePano(sel.id).planta;
-    const y0 = c + (p.y0 || 0) + .01, y1 = c + Math.min(p.alto || plano.alto[pl], casa.alturas[pl]) - .01, P = (q, y) => [q[0] + p.n[0] * .01, y, q[1] + p.n[1] * .01];
+    const y0 = c + (p.y0 || 0) + .01, y1 = Math.max(y0, c + Math.min(p.alto || plano.alto[pl], casa.alturas[pl]) - .01), P = (q, y) => [q[0] + p.n[0] * .01, y, q[1] + p.n[1] * .01];
     seg(P(p.a, y0), P(p.b, y0)); seg(P(p.b, y0), P(p.b, y1)); seg(P(p.b, y1), P(p.a, y1)); seg(P(p.a, y1), P(p.a, y0));
   } else if (sel?.que === 'suelo' || sel?.que === 'techo') {
     const r = habs[sel.id], y = COTA[r.planta] + (sel.que === 'techo' ? plano.alto[r.planta] - .01 : .02);
@@ -172,7 +178,7 @@ function marca() {
   if (s.length) { marco.geometry.dispose(); marco.geometry = new LineSegmentsGeometry().setPositions(s); }
   pinta();
 }
-function elige(s) { sel = s; const de = s && (s.que === 'pared' ? habDePano(s.id) : s.que === 'suelo' ? habs[s.id] : s.que === 'mueble' && item(s.id) ? habEn(item(s.id).planta, item(s.id).x, item(s.id).z) : null); if (de) ultima = de.id === 'vacio' ? 'salon' : de.id; if (s) document.body.classList.remove('catalogo'); marca(); ficha(); }
+function elige(s) { if (ambito === 'zona' && s?.id !== sel?.id) ambito = 'esta'; sel = s; const de = s && (s.que === 'pared' ? habDePano(s.id) : s.que === 'suelo' ? habs[s.id] : s.que === 'mueble' && item(s.id) ? habEn(item(s.id).planta, item(s.id).x, item(s.id).z) : null); if (de) ultima = de.id === 'vacio' ? 'salon' : de.id; if (s) document.body.classList.remove('catalogo'); marca(); ficha(); }
 
 // ---------- rayos ----------
 const rayo = new THREE.Raycaster(), punto = new THREE.Vector2();
@@ -248,7 +254,7 @@ function imanta(it, x, z) {                          // se ajusta a la pared cua
   return [rx, rz];
 }
 function pega(it, pano, p, y) {                      // cuelga algo de un paño de pared
-  const r = habDePano(pano), q = r.panos.find((k) => k.id === pano), L = Math.hypot(q.b[0] - q.a[0], q.b[1] - q.a[1]), d = [(q.b[0] - q.a[0]) / L, (q.b[1] - q.a[1]) / L];
+  const r = habDePano(pano), t = r.panos.find((k) => k.id === pano), q = t.entero ? { a: t.entero[0], b: t.entero[1], n: t.n } : t, L = Math.hypot(q.b[0] - q.a[0], q.b[1] - q.a[1]), d = [(q.b[0] - q.a[0]) / L, (q.b[1] - q.a[1]) / L];
   let u = (p.x - q.a[0]) * d[0] + (p.z - q.a[1]) * d[1]; u = L > it.w ? Math.min(L - it.w / 2, Math.max(it.w / 2, u)) : L / 2;
   it.planta = r.planta; it.x = +(q.a[0] + d[0] * u + q.n[0] * (it.d / 2 + .004)).toFixed(3); it.z = +(q.a[1] + d[1] * u + q.n[1] * (it.d / 2 + .004)).toFixed(3);
   it.y = +Math.max(q.y0 || 0, Math.min((q.alto || plano.alto[r.planta]) - it.h, y)).toFixed(3); it.rot = Math.round(Math.atan2(q.n[0], q.n[1]) * 180 / Math.PI + 360) % 360;
@@ -345,6 +351,7 @@ const sobre = (que, id) => {                          // a qué paredes, suelos 
   const r = que === 'pared' ? habDePano(id) : habs[id], todos = Object.keys({ pared: casa.panos, suelo: casa.suelos, techo: casa.techos }[que]);
   if (ambito === 'esta') return [id];
   const de = (x) => que === 'pared' ? habDePano(x) : habs[x], js = juntas(r.id);
+  if (ambito === 'zona') { const z = (x) => r.panos.find((p) => p.id === x)?.zona; return todos.filter((x) => z(x) && z(x) === z(id)); }
   if (ambito === 'casa') return todos;
   if (ambito === 'planta') return todos.filter((x) => de(x).planta === r.planta);
   return todos.filter((x) => js.includes(de(x).id));
@@ -355,8 +362,8 @@ function ficha() {
   const tit = (t) => f.append(h('h3', {}, t));
   if (sel.que === 'pared') {
     const r = habDePano(sel.id), p = r.panos.find((k) => k.id === sel.id), a = estado.paredes[sel.id] || { t: 'liso', c: BLANCO };
-    cab(p.murete ? 'Muro del despacho' : 'Pared', `${r.nombre}, ${Math.hypot(p.b[0] - p.a[0], p.b[1] - p.a[1]).toFixed(2).replace('.', ',')} m`);
-    f.append(...ambitos([['esta', 'Esta pared'], ['hab', 'Habitación'], ['planta', 'Planta'], ['casa', 'Casa']]));
+    cab(p.murete ? 'Muro del despacho' : { ducha: 'Pared de la ducha', abajo: 'Pared, de 1,20 m para abajo', arriba: 'Pared, de 1,20 m para arriba' }[p.zona] || 'Pared', `${r.nombre}, ${Math.hypot(p.b[0] - p.a[0], p.b[1] - p.a[1]).toFixed(2).replace('.', ',')} m`);
+    f.append(...ambitos([['esta', p.zona && p.zona !== 'ducha' ? 'Este trozo' : 'Esta pared'], ...(p.zona ? [['zona', { ducha: 'Toda la ducha', abajo: 'Todo lo de abajo', arriba: 'Todo lo de arriba' }[p.zona]]] : []), ['hab', 'Habitación'], ['planta', 'Planta'], ['casa', 'Casa']]));
     if (p.murete) f.append(h('h3', {}, 'Altura de este muro'), segmento([['bajo', 'Murete de 1 m'], ['alto', 'Hasta el techo']], estado.comunes.murete || 'bajo', (v) => { if (v === 'alto') estado.comunes.murete = v; else delete estado.comunes.murete; casa.pintar(estado); registra(); marca(); ficha(); pinta(true); }));
     f.append(editor(estado.paredes[sel.id], a, PAREDES, (n, o) => { for (const id of sobre('pared', sel.id)) estado.paredes[id] = { ...a, ...estado.paredes[id], ...structuredClone(o) }; casa.pintar(estado); }));
     if (estado.paredes[sel.id]) f.append(h('div', { className: 'fila aparte' }, h('button', { onclick: () => { for (const id of sobre('pared', sel.id)) delete estado.paredes[id]; casa.pintar(estado); registra(); ficha(); pinta(); } }, 'Volver a blanco')));
@@ -381,7 +388,7 @@ function ficha() {
   f.scrollTop = arriba;
 }
 const ambitos = (ops) => {                            // con una habitación aislada no se toca nada de fuera
-  if (sola()) ops = ops.filter(([v]) => v === 'esta' || v === 'hab'); if (!ops.some(([v]) => v === ambito)) ambito = 'esta';
+  if (sola()) ops = ops.filter(([v]) => ['esta', 'zona', 'hab'].includes(v)); if (!ops.some(([v]) => v === ambito)) ambito = 'esta';
   return ops.length < 2 ? [] : [h('h3', {}, 'Aplicar a'), trozos(ops, ambito, (v) => { ambito = v; ficha(); })];
 };
 const botonSola = (id) => !vista.andando && !vista.hab && HABS.some((r) => r.id === id) && h('button', { type: 'button', className: 'ancho aislar', onclick: () => aisla(id) }, `Ver solo ${habs[id].nombre}`);
@@ -433,7 +440,7 @@ const dlg = $('#dialogo');
 function dialogo(titulo, texto, acciones, cuerpo) {
   dlg.replaceChildren(h('div', { className: 'dlg' }, h('h2', {}, titulo), texto && h('p', {}, texto), cuerpo, acciones && h('div', { className: 'pie' }, acciones.map(([t, f, c]) => h('button', { className: c || '', onclick: () => { dlg.close(); f?.(); } }, t))))); if (!dlg.open) dlg.showModal();
 }
-function carga(e, que) { estado = { ...vacio(), ...structuredClone(e) }; resuelve(); sel = null; aplica(); registra(); aviso(que); }
+function carga(e, que) { estado = alDia({ ...vacio(), ...structuredClone(e) }); resuelve(); sel = null; aplica(); registra(); aviso(que); }
 $('#vaciar').onclick = () => {
   const op = (t, s, f) => h('button', { onclick: async () => { dlg.close(); try { await copiaAntes(); } catch { aviso('No he podido guardar la copia, así que no he vaciado nada.'); return; } f(); } }, h('b', {}, t), h('small', {}, s));
   const quita = (todo) => { estado.items = todo ? [] : estado.items.filter((i) => i.obra); };
@@ -912,7 +919,7 @@ function bucle(t) { requestAnimationFrame(bucle); const real = (t - antes) / 100
 (async () => {
   try {
     alm = await abrirAlmacen(); const [d, b, v, a] = await Promise.all([alm.lee('actual'), alm.lee('biblioteca'), alm.lee('vista'), alm.ajustes().catch(() => ({}))]);
-    ajustes = a; biblioteca = enteraB(b); estado = d ? { ...vacio(), ...d.estado } : inicial(); const listos = resuelve();
+    ajustes = a; biblioteca = enteraB(b); estado = d ? alDia({ ...vacio(), ...d.estado }) : inicial(); const listos = resuelve();
     if (v) vista = { hab: HABS.some((r) => r.id === v.hab && r.planta === v.ver) ? v.hab : null, ver: v.ver, corte: v.corte, nombres: v.nombres, andando: false };
     foto = JSON.stringify(estado); aplica(); barra(); botones(); catalogo();
     if (v?.cam) { camara.position.fromArray(v.cam); orbita.target.fromArray(v.obj); orbita.update(); } else centra();

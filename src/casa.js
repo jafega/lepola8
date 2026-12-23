@@ -126,7 +126,7 @@ export function crearCasa() {
     for (const x of plano.habitaciones.filter((y) => y.planta === pl)) {
       const c = new THREE.Group(); c.visible = false; c.userData.hab = x.id; G.cintas.add(c);
       for (const p of x.panos) {
-        if (p.murete) continue;
+        if (p.murete || p.zona === 'arriba') continue;
         const L = Math.hypot(p.b[0] - p.a[0], p.b[1] - p.a[1]), d = [(p.b[0] - p.a[0]) / L, (p.b[1] - p.a[1]) / L], g = .12;
         const P = (u, v) => [p.a[0] + d[0] * u - p.n[0] * v, p.a[1] + d[1] * u - p.n[1] * v], cabe = (u) => !dentro(x.contorno, ...P(u, g / 2));       // en un rincón hacia fuera, no invadir
         const tira = (u, v, q) => { if (v - u < .002) return; const o = malla(quads([{ p: [[u, 0], [v, 0], [v, g], [u, g]].map(([i, j]) => { const [X, Z] = P(i, j); return [X, 0, Z]; }) }], [0, 1, 0]), comunes.corte, c, {}, false); o.userData.hueco = q; };

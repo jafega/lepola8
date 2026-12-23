@@ -177,4 +177,24 @@ for hid, z, n, y0 in (("despacho", Z0, -1, 0), ("vacio", Z1, 1, -FORJADO)):
     de[hid]["panos"].append({"id": f"{hid}-{len(de[hid]['panos'])}", "a": [x0, z], "b": [x1, z], "n": [0, n], "huecos": [], "y0": y0, "alto": MURETE, "murete": True})
 casa["murete"] = {"a": [x0, Z0], "b": [x1, Z1], "alto": MURETE}
 
+# Baño 1: las paredes de dentro del plato de ducha van aparte, y las demás se parten a 1,20 m para decorarlas por separado.
+# "antes" es el paño del que sale cada trozo (para pasar a los trozos lo que ya estuviera pintado) y "entero", la pared completa.
+CORTE, DUCHA = 1.2, (1.191, -.557)      # el plato (80 x 98) llega hasta esa x y empieza en esa z
+trozos = []
+for p in de["bano1"]["panos"]:
+    (ax, az), (bx, bz) = p["a"], p["b"]
+    L = ((bx-ax)**2 + (bz-az)**2) ** .5
+    en = lambda u: [round(ax + (bx-ax)*u/L, 3), round(az + (bz-az)*u/L, 3)]
+    k = None
+    if p["n"] == [1, 0]: k = (DUCHA[1] - az) / (bz - az) * L       # muro largo: la ducha está al final
+    if p["n"] == [0, -1] and L > 1: k = (DUCHA[0] - ax) / (bx - ax) * L       # muro de la ventana: está al principio
+    partes = [(0, L, False)] if k is None else [(0, k, p["n"] == [0, -1]), (k, L, p["n"] == [1, 0])]
+    for u0, u1, ducha in partes:
+        for zona, y0, y1 in ([("ducha", 0, ALTO["p"])] if ducha else [("abajo", 0, CORTE), ("arriba", CORTE, ALTO["p"])]):
+            hs = [[round(h0-u0, 3), round(h1-u0, 3), s, t] for h0, h1, s, t in p["huecos"] if h0 >= u0 - .01 and h1 <= u1 + .01]
+            trozos.append({"id": f"bano1-{len(de['bano1']['panos']) + len(trozos)}", "a": en(u0), "b": en(u1), "n": p["n"], "huecos": hs,
+                           "y0": y0, "alto": y1, "zona": zona, "antes": p["id"], "entero": [p["a"], p["b"]]})
+    assert sum(len(t["huecos"]) for t in trozos if t["antes"] == p["id"]) == 2 * len(p["huecos"]), "la ventana no cabe en un solo trozo"
+de["bano1"]["panos"] = trozos
+
 Path(__file__).parent.parent.joinpath("src/plano.json").write_text(json.dumps(casa, ensure_ascii=False, separators=(",", ":")))
