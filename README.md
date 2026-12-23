@@ -1,6 +1,6 @@
 # Lepola 8
 
-La casa en 3D para decidir colores y muebles: pintar cada pared, cambiar suelos, poner patrones y baldosas propios con sus juntas, colocar muebles del catálogo o los que traigas (enlace de la tienda, foto o modelo 3D), guardar versiones y vaciarla para empezar otra vez.
+La casa en 3D para decidir colores y muebles: pintar cada pared, cambiar suelos, poner patrones y baldosas propios con sus juntas, colocar muebles del catálogo o los que traigas (enlace de la tienda, foto o modelo 3D), ver y cambiar una sola habitación, guardar versiones y vaciarla para empezar otra vez.
 
 - `src/plano.json`: la geometría, generada por `tools/plano.py` con las medidas de los planos.
 - `src/`: la web (three.js). `npm run build` genera `public/app.js`, que **se sube al repo** porque el servidor no compila nada.

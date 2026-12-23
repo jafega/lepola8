@@ -2,7 +2,7 @@
 import { createRequire } from 'node:module';
 import { spawn } from 'node:child_process';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { cpus, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
 const { chromium } = createRequire(import.meta.url)('playwright');
@@ -140,6 +140,22 @@ PARTES.push(async ({ dir, abre, foto, guardado, doc }) => {
   const q = await abre(); await q.click('#grupos button:text-is("Favoritos")'); assert.deepEqual(await q.$$eval('#lista .poner span', (x) => x.map((y) => y.textContent)), ['Puf', 'Butaca']); await foto(q, 'favoritos');
   await q.click('#grupos button:text-is("Mis cosas")'); await q.click('.poner:has-text("Butaca")'); await guardado(q); e = (await doc()).items.at(-1); assert.deepEqual([e.tipo, e.c1.t], ['butaca', 'mia']); paso('telas, favoritos y muebles guardados');
 });
+PARTES.push(async ({ dir, abre, foto, guardado, doc }) => {
+  // una habitación sola: lo que se hace dentro no toca el resto
+  const p = await abre(); await toque(p, guardado); const fuera = (d, m) => JSON.stringify(d.items.filter((i) => !m.has(i.id))); let e, a = await doc();
+  for (const [v, t] of await p.$$eval('#habitacion option', (o) => o.slice(1).map((x) => [x.value, x.textContent]))) { await p.selectOption('#habitacion', v); await p.waitForFunction((n) => { const x = [...document.querySelectorAll('#rotulos div:not([hidden])')]; return x.length === 1 && x[0].textContent.startsWith(n); }, t); await foto(p, 'sola-' + v); }
+  await p.selectOption('#habitacion', 'cocina'); await p.click('.poner:has-text("Puf")'); await guardado(p); e = await doc(); const puf = e.items.at(-1); assert.equal(e.items.length, a.items.length + 1); assert.ok(puf.planta === 'b' && puf.z < -1.7 && puf.x > -.8, JSON.stringify(puf));
+  assert.equal(await p.locator('#ficha h3:text-is("Planta")').count(), 0); for (let i = 0; i < 70; i++) await p.keyboard.press('Shift+ArrowDown'); await guardado(p); e = await doc(); assert.ok(e.items.at(-1).z < -1.7, 'no se sale'); assert.equal(fuera(e, new Set([puf.id])), JSON.stringify(a.items)); await p.keyboard.press('Escape');
+  await p.mouse.click(1330, 780); await p.keyboard.press('Escape'); if (!await p.inputValue('#habitacion')) await p.selectOption('#habitacion', 'cocina');
+  // pintar: sin «Planta» ni «Casa»
+  await p.selectOption('#habitacion', 'salon'); await p.waitForTimeout(300); let hecho = false; for (const [x, y] of [[750, 200], [750, 240], [740, 280], [560, 240]]) { await p.mouse.click(x, y); if (/^Pared/.test(await p.textContent('#ficha h2').catch(() => ''))) { hecho = true; break; } await p.keyboard.press('Escape'); if (!await p.inputValue('#habitacion')) await p.selectOption('#habitacion', 'salon'); } assert.ok(hecho, 'pared');
+  assert.equal(await p.locator('#ficha button:text-is("Casa")').count(), 0); await p.click('#ficha button:text-is("Habitación")'); await p.click('#ficha [title="Terracota"]'); await guardado(p); assert.ok(Object.keys((await doc()).paredes).every((k) => /^(salon|vacio)-/.test(k))); await foto(p, 'sola-pintada'); paso('ver y cambiar una sola habitación');
+  // vaciar solo esa
+  a = await doc(); await p.keyboard.press('Escape'); await p.click('#vaciar'); await p.click('dialog button:has-text("Quitar sus muebles y colores")'); await p.waitForFunction(() => /La copia está/.test(document.querySelector('#aviso').textContent)); await guardado(p); e = await doc();
+  assert.ok(e.items.some((i) => i.id === puf.id) && e.items.length < a.items.length && !Object.keys(e.paredes).length); const quedan = new Set(e.items.map((i) => i.id)); assert.ok(a.items.filter((i) => !quedan.has(i.id)).every((i) => i.planta === 'b' && i.z > .6)); paso('vaciar una sola habitación');
+  // al volver sigue aislada; y se sale con el botón
+  await p.waitForTimeout(1200); const q = await abre(); assert.equal(await q.inputValue('#habitacion'), 'salon'); await q.click('#toda'); assert.equal(await q.inputValue('#habitacion'), ''); assert.equal(await q.isHidden('#toda'), true); await foto(q, 'otra-vez-entera'); await q.click('#pasear'); await q.click('[data-v=p]'); await q.click('#pasear'); paso('volver a toda la casa');
+});
 const TIENDA = async ({ dir, url, abre, foto, guardado, doc }) => {
   const p = await abre(), listo = () => p.waitForFunction(() => /Claude ha terminado/.test(document.querySelector('#aviso').textContent)); let e;
   await p.click('#subir'); await p.fill('dialog input[type=url]', 'tienda.example/cerrada'); await p.keyboard.press('Enter'); await p.waitForFunction(() => /no deja leer/.test(document.querySelector('dialog .fallo')?.textContent)); await foto(p, 'enlace');
@@ -159,6 +175,8 @@ const TIENDA = async ({ dir, url, abre, foto, guardado, doc }) => {
 };
 const sofa = async () => { const p = await nav.newPage(), b = await p.evaluate(() => { const c = document.createElement('canvas'); c.width = 300; c.height = 300; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, 300, 300); x.fillStyle = '#7a5c8f'; x.fillRect(60, 40, 180, 200); return c.toDataURL().split(',')[1]; }); await p.close(); return b; };
 
-const r = await Promise.allSettled([...PARTES.map((f) => bloque(f)), bloque(TIENDA, sofa)]); await nav.close();
+// de pocos en pocos: cada página dibuja en 3D sin tarjeta gráfica y todas a la vez se quedan sin tiempo. SOLO=7 lanza un bloque
+const cola = [...PARTES.map((f) => () => bloque(f)), () => bloque(TIENDA, sofa)].filter((_, i) => !process.env.SOLO || process.env.SOLO.split(',').includes(String(i))), r = [];
+await Promise.all(Array.from({ length: Math.max(2, cpus().length) }, async () => { while (cola.length) r.push(...await Promise.allSettled([cola.shift()()])); })); await nav.close();
 for (const x of r) if (x.status === 'rejected') { console.error(x.reason); process.exitCode = 1; }
 console.log(process.exitCode ? 'HAY FALLOS' : 'Todo bien, sin errores en la consola');

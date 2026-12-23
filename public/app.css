@@ -18,6 +18,8 @@ button[aria-pressed=true],.segmento .si { background:var(--azul-claro); border-c
 #rotulos small { display:block; font-weight:400; font-variant-numeric:tabular-nums; }
 #barra { position:fixed; left:12px; right:12px; top:calc(12px + env(safe-area-inset-top)); display:flex; gap:8px; align-items:center; background:var(--papel); border-radius:var(--r); box-shadow:var(--sombra); padding:8px 8px 8px 16px; }
 #barra strong { font-size:16px; margin-right:8px; white-space:nowrap; }
+#habitacion { width:auto; max-width:150px; } #habitacion.si { background:var(--azul-claro); border-color:var(--azul); color:var(--azul); font-weight:600; }
+#ficha .aislar { margin-bottom:8px; }
 .hueco { flex:1; }
 #guardado { color:var(--suave); font-size:13px; white-space:nowrap; }
 #guardado.mal { color:var(--rojo); font-weight:600; }
@@ -133,6 +135,7 @@ summary i { display:inline-block; width:16px; height:16px; border-radius:5px; bo
 @media (max-width:820px) {
   #barra { flex-wrap:wrap; gap:6px; }
   #barra button { padding:6px 9px; font-size:13px; }
+  #barra select { padding:6px; font-size:13px; max-width:128px; }
   .hueco { display:none; }
   #guardado { order:9; font-size:12px; margin-left:auto; }
   #abrirCatalogo { display:block; position:fixed; left:12px; bottom:calc(12px + env(safe-area-inset-bottom)); min-height:44px; }

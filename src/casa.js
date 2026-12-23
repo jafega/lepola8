@@ -11,6 +11,8 @@ const PX = (x) => (x * 0.553846 - 430) / 68.75;
 export const px = (x, y, pl) => [PX(x), (y * 0.553846 - (pl === 'p' ? 26 : 0) - 600) / 68.75];
 
 export const habs = Object.fromEntries(plano.habitaciones.map((h) => [h.id, h]));
+export const dentro = (c, x, z) => { let s = false; for (let i = 0, j = c.length - 1; i < c.length; j = i++) if ((c[i][1] > z) !== (c[j][1] > z) && x < (c[j][0] - c[i][0]) * (z - c[i][1]) / (c[j][1] - c[i][1]) + c[i][0]) s = !s; return s; };
+export const aBorde = (c, x, z) => Math.min(...c.map(([a, b], i) => { const [e, f] = c[(i + 1) % c.length], u = e - a, v = f - b, k = Math.max(0, Math.min(1, ((x - a) * u + (z - b) * v) / (u * u + v * v || 1))); return Math.hypot(a + u * k - x, b + v * k - z); }));
 export const habDePano = (id) => habs[id.replace(/-\d+$/, '')];
 
 function quads(lista, normal) {                       // lista de [p0,p1,p2,p3,uv...] en orden
@@ -74,8 +76,8 @@ export function crearCasa() {
   const caja = (w, h, d, x, y, z, m, padre, datos) => { const o = malla(new THREE.BoxGeometry(w, h, d), m, padre, datos); o.position.set(x, y, z); return uvMetros(o); };
 
   for (const pl of 'bp') {
-    const G = plantas[pl] = { raiz: new THREE.Group(), habs: {}, fachada: new THREE.Group(), techos: new THREE.Group(), cortes: new THREE.Group(), huecos: new THREE.Group() };
-    G.raiz.position.y = COTA[pl]; raiz.add(G.raiz); G.raiz.add(G.fachada, G.techos, G.cortes, G.huecos);
+    const G = plantas[pl] = { raiz: new THREE.Group(), habs: {}, fachada: new THREE.Group(), techos: new THREE.Group(), cortes: new THREE.Group(), huecos: new THREE.Group(), cintas: new THREE.Group() };
+    G.raiz.position.y = COTA[pl]; raiz.add(G.raiz); G.raiz.add(G.fachada, G.techos, G.cortes, G.huecos, G.cintas);
     const alto = plano.alto[pl], D = plano.plantas[pl];
 
     for (const h of plano.habitaciones.filter((x) => x.planta === pl)) {
@@ -116,7 +118,17 @@ export function crearCasa() {
     for (const h of D.huecos) capas.huecos.push(malla(geoPlana([h.a, [h.b[0], h.a[1]], h.b, [h.a[0], h.b[1]]], 0, true), comunes.corte, G.cortes, {}, false));
     G.capas = capas;
 
-    for (const h of D.huecos) hueco(h, pl, G.huecos);
+    for (const h of D.huecos) { hueco(h, pl, G.huecos); G.huecos.children.at(-1).userData.habs = plano.habitaciones.filter((x) => x.planta === pl && x.panos.some((p) => toca(p, h))).map((x) => x.id); }
+    // canto de las paredes de cada habitación, para cuando se ve ella sola
+    for (const x of plano.habitaciones.filter((y) => y.planta === pl)) {
+      const c = new THREE.Group(); c.visible = false; c.userData.hab = x.id; G.cintas.add(c);
+      for (const p of x.panos) {
+        const L = Math.hypot(p.b[0] - p.a[0], p.b[1] - p.a[1]), d = [(p.b[0] - p.a[0]) / L, (p.b[1] - p.a[1]) / L], g = .12;
+        const P = (u, v) => [p.a[0] + d[0] * u - p.n[0] * v, p.a[1] + d[1] * u - p.n[1] * v], cabe = (u) => !dentro(x.contorno, ...P(u, g / 2));       // en un rincón hacia fuera, no invadir
+        const tira = (u, v, q) => { if (v - u < .002) return; const o = malla(quads([{ p: [[u, 0], [v, 0], [v, g], [u, g]].map(([i, j]) => { const [X, Z] = P(i, j); return [X, 0, Z]; }) }], [0, 1, 0]), comunes.corte, c, {}, false); o.userData.hueco = q; };
+        let u = cabe(-g / 2) ? -g : 0; for (const q of p.huecos) { tira(u, q[0]); tira(q[0], q[1], q); u = q[1]; } tira(u, cabe(L + g / 2) ? L + g : L);
+      }
+    }
   }
 
   function hueco(h, pl, padre) {
@@ -166,6 +178,10 @@ export function crearCasa() {
       };
       puertas[h.id](true);
     }
+  }
+  function toca(p, h) {                           // ¿ese hueco da a este paño?
+    const L = Math.hypot(p.b[0] - p.a[0], p.b[1] - p.a[1]);
+    return p.huecos.some(([u0, u1]) => { const k = (u0 + u1) / 2 / L, c = [p.a[0] + (p.b[0] - p.a[0]) * k, p.a[1] + (p.b[1] - p.a[1]) * k]; return c[0] > h.a[0] - .06 && c[0] < h.b[0] + .06 && c[1] > h.a[1] - .06 && c[1] < h.b[1] + .06; });
   }
   function muroEnZ(h, pl) {                       // ¿el muro corre a lo largo de z?
     for (const x of plano.habitaciones) if (x.planta === pl) for (const p of x.panos) for (const [u0, u1] of p.huecos) {
@@ -221,9 +237,18 @@ export function crearCasa() {
       cortes[pl].constant = COTA[pl] + (entera ? 99 : h);
       const G = plantas[pl];
       G.cortes.position.y = (entera ? alto : h) + .004;
+      G.cintas.position.y = G.cortes.position.y; for (const c of G.cintas.children) for (const o of c.children) { const q = o.userData.hueco; o.visible = !q || entera || h < q[2] || h > q[3]; }
       G.capas.huecos.forEach((o, i) => { const q = plano.plantas[pl].huecos[i]; o.visible = entera || h < q.y0 || h > q.y1; });
     },
     alturas,
+    solo(id) {                                      // deja a la vista una habitación, o todas si no se dice cuál
+      for (const pl of 'bp') {
+        const G = plantas[pl]; for (const c of G.cintas.children) c.visible = c.userData.hab === id;
+        for (const o of G.huecos.children) o.visible = !id || o.userData.habs.includes(id);
+        for (const [k, g] of Object.entries(G.habs)) g.visible = !id || k === id;
+      }
+      esc.visible = porche.visible = !id; for (const b of bar.children) b.visible = !id || aBorde(habs[id].contorno, b.position.x, b.position.z) < .2;
+    },
     sombras(dentro) {                               // desde arriba, las paredes que no se ven tampoco dan sombra
       const lado = dentro ? THREE.DoubleSide : THREE.FrontSide;
       for (const o of [...Object.values(panos), ...Object.values(techos)]) if (o.material.shadowSide !== lado) { o.material.shadowSide = lado; o.material.needsUpdate = true; }
