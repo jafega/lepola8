@@ -40,6 +40,15 @@ const TARIMA = {
   espiga: () => una('espiga', () => pinta(1024, (u, v) => { const c = Math.floor(u * 4), x = u * 4 - c, y = v * 4, q = (c % 2 ? y - x : y - 1 + x) * 2 + 8, j = Math.floor(q); return tabla(x * .42, (q - j) * .106, c * 17 + j % 8 + 1, .106, .42); })),
 };
 export { cielo };
+let laNoche; function noche() {                        // cielo de noche: un resto de claridad azul, sin luna a la vista
+  if (laNoche) return laNoche; const W = 512, H = 256, d = new Float32Array(W * H * 4);
+  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
+    const y = Math.sin(((j + .5) / H - .5) * Math.PI), u = i / W, a = Math.pow(1 - Math.max(0, y), 4), arbol = .035 + .07 * ruido(u * 14, 0, 14, 1, 21) + .035 * ruido(u * 60, 0, 60, 1, 22);
+    let c = [.006 + .012 * a, .008 + .014 * a, .015 + .018 * a]; if (y < arbol) c = [.002, .003, .003]; else if (azar(i, j, 5) > .9985) c = c.map((q) => q + .2 * azar(i, j, 6)); d.set([...c, 1], (j * W + i) * 4);
+  }
+  const t = new THREE.DataTexture(d, W, H, THREE.RGBAFormat, THREE.FloatType); t.mapping = THREE.EquirectangularReflectionMapping; t.minFilter = t.magFilter = THREE.LinearFilter; t.wrapS = THREE.RepeatWrapping; t.colorSpace = THREE.LinearSRGBColorSpace; t.needsUpdate = true; return (laNoche = t);
+}
+export { noche as cieloNoche };
 export const SOL = new THREE.Vector3(9, 8.2, 6.5).normalize();
 let elCielo; function cielo() {                       // cielo, sol, arbolado y césped, con su luz real
   if (elCielo) return elCielo; const W = 1024, H = 512, d = new Float32Array(W * H * 4), v = new THREE.Vector3();
@@ -63,12 +72,23 @@ function enMetros(g, M, veta) {                       // coordenadas de textura 
   for (let i = 0; i < P.count; i++) { const p = [P.getX(i), P.getY(i), P.getZ(i)].map((q, k) => q * e[k]), n = [N.getX(i), N.getY(i), N.getZ(i)].map(Math.abs), k = n[1] >= n[0] && n[1] >= n[2] ? 1 : n[0] > n[2] ? 0 : 2; let [a, b] = [0, 1, 2].filter((q) => q !== k); if (veta && T[b] > T[a]) [a, b] = [b, a]; uv[i * 2] = p[a]; uv[i * 2 + 1] = p[b]; }
   g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
 }
-/** La misma casa con materiales de verdad. itemDe(malla) dice a qué mueble pertenece. */
-export function escenaFoto(casa, muebles, itemDe) {
-  const e = new THREE.Scene(), mats = new Map(), normales = new Map(); e.background = e.environment = cielo(); e.backgroundBlurriness = 0; const usa = [];
+// lo que queda de una pieza por debajo de una altura, cuando las paredes se ven cortadas
+function corta(g, y1) {
+  const q = g.index ? g.toNonIndexed() : g, P = q.attributes.position, N = q.attributes.normal, U = q.attributes.uv, s = [];
+  const v = (i) => [P.getX(i), P.getY(i), P.getZ(i), N.getX(i), N.getY(i), N.getZ(i), U.getX(i), U.getY(i)];
+  for (let i = 0; i < P.count; i += 3) {
+    const t = [v(i), v(i + 1), v(i + 2)], r = []; t.forEach((a, k) => { const b = t[(k + 1) % 3], x = a[1] <= y1, y = b[1] <= y1; if (x) r.push(a); if (x !== y) { const f = (y1 - a[1]) / (b[1] - a[1]); r.push(a.map((n, j) => n + (b[j] - n) * f)); } });
+    for (let k = 2; k < r.length; k++) s.push(...r[0], ...r[k - 1], ...r[k]);
+  }
+  const o = new THREE.BufferGeometry(), b = new THREE.InterleavedBuffer(new Float32Array(s), 8), de = (n, k) => new THREE.BufferAttribute(new Float32Array(Array.from({ length: s.length / 8 * n }, (_, i) => b.array[Math.floor(i / n) * 8 + k + i % n])), n);
+  o.setAttribute('position', de(3, 0)); o.setAttribute('normal', de(3, 3)); o.setAttribute('uv', de(2, 6)); return o;
+}
+/** La misma casa con materiales de verdad. itemDe(malla) dice a qué mueble pertenece. En el plano, las paredes solo se ven por dentro. */
+export function escenaFoto(casa, muebles, itemDe, { plano: enPlano, luces, giro = 0 } = {}) {
+  const e = new THREE.Scene(), mats = new Map(), normales = new Map(); e.background = e.environment = luces ? noche() : cielo(); e.backgroundRotation.y = e.environmentRotation.y = giro; e.backgroundBlurriness = 0; const usa = [];
   const material = (m, o, it) => {
     const pick = o.userData.pick, clave = m.uuid + (pick || '') + (it?.tipo || ''); if (mats.has(clave)) return mats.get(clave);
-    const n = new THREE.MeshPhysicalMaterial({ color: m.color || '#ccc', map: m.map || null, roughness: m.roughness ?? .8, metalness: m.metalness ?? 0, side: THREE.DoubleSide, alphaTest: m.alphaTest || 0 }), aca = m.userData.t, d = { m: n };
+    const n = new THREE.MeshPhysicalMaterial({ color: m.color || '#ccc', map: m.map || null, roughness: m.roughness ?? .8, metalness: m.metalness ?? 0, side: enPlano && !it ? m.side : THREE.DoubleSide, alphaTest: m.alphaTest || 0 }), aca = m.userData.t, d = { m: n };
     const pon = (k, x = 1, y = x) => { const q = DETALLE[k](); if (q.map && !n.map) n.map = q.map; n.normalMap = q.normalMap; n.normalScale.set(x, y); d.uv = !m.map; d.veta = k === 'veta'; };
     const delMapa = (f) => { if (!m.map?.image) return; let q = normales.get(m.map); if (!q) { q = comoEsa(relieve(n.map.image, f), m.map); normales.set(m.map, q); } n.normalMap = q; };
     const hd = TARIMA[aca] && m.map && !it ? TARIMA[aca]() : null; if (hd) { let q = normales.get(aca + m.map.uuid); if (!q) { q = comoEsa(hd, m.map, 1); normales.set(aca + m.map.uuid, q); } n.map = q; }
@@ -84,7 +104,7 @@ export function escenaFoto(casa, muebles, itemDe) {
       else if (tipo === 'cuero') { pon('cuero', 1); n.roughness = .42; }
       else if (it.tipo === 'coche') { n.clearcoat = 1; n.clearcoatRoughness = .04; n.roughness = .4; }
       else if (!tipo && n.roughness > .6 && m.metalness < .3) n.roughness = .5;
-      if (m.emissive && m.emissiveIntensity && m.emissive.getHex()) { n.emissive.copy(m.emissive); n.emissiveIntensity = 2.5; }
+      if (m.emissive && m.emissiveIntensity && m.emissive.getHex()) { n.emissive.copy(m.emissive); n.emissiveIntensity = luces ? 7 : 2.5; }
     }
     mats.set(clave, d); return d;
   };
@@ -92,10 +112,13 @@ export function escenaFoto(casa, muebles, itemDe) {
     if (!o.isMesh || !o.geometry?.attributes?.position) return; for (let p = o; p; p = p.parent) if (!p.visible) return; if (Array.isArray(o.material) && !o.geometry.groups.length) return;
     const it = itemDe(o), ds = [].concat(o.material).map((m) => material(m, o, it)); if (ds.some((d) => d.vidrio) && !it) return;      // los cristales de las ventanas no se notan en una foto y ensucian la luz
     let g = o.geometry; if (!g.attributes.normal) { g = g.clone(); g.computeVertexNormals(); } if (ds.some((d) => d.uv)) { g = g.clone(); enMetros(g, o.matrixWorld, ds.some((d) => d.veta)); } else if (!g.attributes.uv) { g = g.clone(); g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2)); }
+    const tope = [].concat(o.material)[0].clippingPlanes?.[0]?.constant ?? 99; if (tope < 90) { const y = tope - o.matrixWorld.elements[13]; g.computeBoundingBox(); if (g.boundingBox.min.y >= y) return; if (g.boundingBox.max.y > y) g = corta(g, y); }
     if (g !== o.geometry) usa.push(g);
     const n = new THREE.Mesh(g, Array.isArray(o.material) ? ds.map((d) => d.m) : ds[0].m); n.matrixAutoUpdate = false; n.matrix.copy(o.matrixWorld); n.castShadow = !ds.some((d) => d.vidrio); n.receiveShadow = true; e.add(n);
   });
-  mete(casa.raiz); mete(muebles); e.updateMatrixWorld(true);
+  mete(casa.raiz); mete(muebles); if (luces) e.add(luces);
+  if (luces && !enPlano) { const g = new THREE.CircleGeometry(.05, 20).rotateX(Math.PI / 2), m = new THREE.MeshPhysicalMaterial({ color: '#000', emissive: '#ffe2bd', emissiveIntensity: 30 }); usa.push(g); mats.set('focos', { m }); for (const l of luces.children) if (l.isSpotLight) { const o = new THREE.Mesh(g, m); o.position.copy(l.position); o.position.y += .024; e.add(o); } }
+  e.updateMatrixWorld(true);
   e.userData.libera = () => { usa.forEach((g) => g.dispose()); mats.forEach((d) => d.m.dispose()); normales.forEach((t) => t.dispose()); };
   return e;
 }
@@ -113,9 +136,9 @@ void main(){ vec4 g = texture2D(guia, vUv); vec3 c0 = lee(vUv); if (g.w <= 0.) {
     float k = exp(-float(i*i + j*j) * .35) * pow(max(0., dot(q.xyz, g.xyz)), 48.) * exp(-abs(q.w - g.w) / (.012 * g.w + abs(o.x) * min(du, .05 * g.w) + abs(o.y) * min(dv, .05 * g.w))) * exp(-abs(lum(c) - l0) / fuerza); s += c * k; w += k; }
   gl_FragColor = vec4(w > 0. ? s / w : c0, 1.); }`;
 // ---- revelado: exposición, destello en las ventanas, curva de película, viñeta y un poco de grano ----
-const REVELA = `varying vec2 vUv; uniform sampler2D luz, guia, tono, brillo; uniform float exp0, opacidad, semilla; uniform vec2 px;
+const REVELA = `varying vec2 vUv; uniform sampler2D luz, guia, tono, brillo; uniform float exp0, opacidad, semilla; uniform vec3 blanco; uniform vec2 px;
 vec3 una(vec2 u){ vec3 c = texture2D(luz, u).rgb; return c * max(texture2D(tono, u).rgb, vec3(.03)); }
-void main(){ vec3 c = una(vUv); c = mix(c, texture2D(brillo, vUv).rgb, .07); vec2 d = vUv - .5; c *= exp0 * (1. - .42 * dot(d, d)); gl_FragColor = vec4(c, 1.);
+void main(){ vec3 c = una(vUv); c = mix(c, texture2D(brillo, vUv).rgb, .07); vec2 d = vUv - .5; c *= blanco * exp0 * (1. - .42 * dot(d, d)); gl_FragColor = vec4(c, 1.);
 #include <tonemapping_fragment>
 #include <colorspace_fragment>
   vec3 q = clamp(gl_FragColor.rgb, 0., 1.); q = mix(q, q*q*(3. - 2.*q), .45); q = mix(vec3(dot(q, vec3(.3,.6,.1))), q, 1.14); gl_FragColor.rgb = q * vec3(1.012, 1., .985);
@@ -128,24 +151,26 @@ export class Foto {
     this.guia = T(THREE.FloatType, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }); this.tono = T(); this.a = T(); this.b = T(); this.c = T(); this.d = T();
     this.limpia = paso(LIMPIA, { luz: { value: null }, guia: { value: this.guia.texture }, tono: { value: this.tono.texture }, px: { value: new THREE.Vector2() }, salto: { value: 1 }, fuerza: { value: 1 }, primera: { value: true } });
     this.borron = paso(BORRON, { luz: { value: null }, tono: { value: this.tono.texture }, dir: { value: new THREE.Vector2() }, primera: { value: true } });
-    this.revela = paso(REVELA, { luz: { value: null }, guia: { value: this.guia.texture }, tono: { value: this.tono.texture }, brillo: { value: this.d.texture }, exp0: { value: 1 }, opacidad: { value: 1 }, semilla: { value: 0 }, px: { value: new THREE.Vector2() } });
+    this.revela = paso(REVELA, { luz: { value: null }, guia: { value: this.guia.texture }, tono: { value: this.tono.texture }, brillo: { value: this.d.texture }, exp0: { value: 1 }, opacidad: { value: 1 }, semilla: { value: 0 }, blanco: { value: new THREE.Vector3(1, 1, 1) }, px: { value: new THREE.Vector2() } });
     const m = this.revela.material; m.transparent = true; m.blending = THREE.NormalBlending; m.toneMapped = true;
     this.mGuia = new THREE.ShaderMaterial({ side: THREE.DoubleSide, vertexShader: 'varying vec3 n; varying float z; void main(){ n = normalize(mat3(modelMatrix) * normal); vec4 p = modelViewMatrix * vec4(position, 1.); z = -p.z; gl_Position = projectionMatrix * p; }', fragmentShader: 'varying vec3 n; varying float z; void main(){ gl_FragColor = vec4(normalize(gl_FrontFacing ? n : -n), z); }' });
-    this.exp = 1; this.pt = null;
+    this.mGuia1 = this.mGuia.clone(); this.mGuia1.side = THREE.FrontSide; this.exp = 1; this.pt = null;
   }
   /** Prepara el trazador la primera vez (compila) y le da la escena. */
-  escena(e, camara) {
+  escena(e, camara, { luces, plano } = {}) {
+    this.luces = luces || null; this.plano = !!plano;
     if (!this.pt) {
       const w = console.warn; console.warn = () => {}; try { this.pt = new WebGLPathTracer(this.r); } finally { console.warn = w; }
       Object.assign(this.pt, { renderDelay: 0, renderToCanvas: false, rasterizeScene: false, dynamicLowRes: false, synchronizeRenderSize: true, bounces: 7, filterGlossyFactor: .6 }); this.pt.textureSize.setScalar(this.ligero ? 512 : 1024); this.pt.tiles.set(3, 3);
     }
     this.e = e; this.pt.setScene(e, camara); this.planos = new Map(); this.nueva = true;
   }
-  mueve(camara) { this.pt.setCamera(camara); this.nueva = true; }
+  mueve(camara, alcanza) { if (this.luces && alcanza) { for (const l of this.luces.children) if (l.isLight) l.visible = alcanza(l.userData); this.pt.updateLights(); } this.pt.setCamera(camara); this.nueva = true; }
   _guias(camara) {                                    // normales, distancia y color de cada punto, de un golpe
     const r = this.r, antes = r.getRenderTarget(), { background, environment } = this.e, tm = r.toneMapping, sh = r.shadowMap.enabled; r.toneMapping = THREE.NoToneMapping; this.e.background = null; const col = r.getClearColor(new THREE.Color()).clone(), alfa = r.getClearAlpha();
-    r.setClearColor(0, 0); this.e.overrideMaterial = this.mGuia; r.setRenderTarget(this.guia); r.clear(); r.render(this.e, camara); this.e.overrideMaterial = null;
-    const quien = []; this.e.traverse((o) => { if (!o.isMesh) return; quien.push([o, o.material]); const p = [].concat(o.material).map((m) => { if (!this.planos.has(m)) { const metal = m.metalness > .5; this.planos.set(m, new THREE.MeshBasicMaterial({ color: metal ? '#fff' : m.color, map: metal ? null : m.map, side: m.side, alphaTest: m.alphaTest, transparent: m.transparent, opacity: m.opacity })); } return this.planos.get(m); }); o.material = Array.isArray(o.material) ? p : p[0]; });
+    r.setClearColor(0, 0); r.setRenderTarget(this.guia); r.clear();
+    const quien = [], g = []; this.e.traverse((o) => { if (o.isMesh) { g.push([o, o.material]); o.material = [].concat(o.material)[0].side === THREE.FrontSide ? this.mGuia1 : this.mGuia; } }); r.render(this.e, camara); g.forEach(([o, m]) => { o.material = m; });
+    this.e.traverse((o) => { if (!o.isMesh) return; quien.push([o, o.material]); const p = [].concat(o.material).map((m) => { if (!this.planos.has(m)) { const metal = m.metalness > .5; this.planos.set(m, new THREE.MeshBasicMaterial({ color: metal ? '#fff' : m.color, map: metal ? null : m.map, side: m.side, alphaTest: m.alphaTest, transparent: m.transparent, opacity: m.opacity })); } return this.planos.get(m); }); o.material = Array.isArray(o.material) ? p : p[0]; });
     r.setClearColor(0xffffff, 1); this.e.environment = null; r.setRenderTarget(this.tono); r.clear(); r.render(this.e, camara); quien.forEach(([o, m]) => { o.material = m; });
     this.e.background = background; this.e.environment = environment; r.setClearColor(col, alfa); r.toneMapping = tm; r.setRenderTarget(antes); r.shadowMap.enabled = sh;
   }
@@ -159,7 +184,8 @@ export class Foto {
   }
   _expone() {                                         // como el automático de una cámara: mide la escena
     const r = this.r, W = this.d.width, H = this.d.height, b = new Uint16Array(W * H * 4); r.readRenderTargetPixels(this.d, 0, 0, W, H, b); const l = []; for (let i = 0; i < b.length; i += 28) { const f = (k) => THREE.DataUtils.fromHalfFloat(b[i + k]); l.push(.3 * f(0) + .6 * f(1) + .1 * f(2)); }
-    l.sort((x, y) => x - y); const n = l.length, q = l.slice(n * .1 | 0, n * .85 | 0), m = Math.exp(q.reduce((s, v) => s + Math.log(v + 1e-3), 0) / q.length); this.exp = Math.min(14, Math.max(.12, .33 / m));
+    l.sort((x, y) => x - y); const n = l.length; if (this.luces) { this.exp = Math.min(2.4, Math.max(1.1, .62 / (l[n * .93 | 0] + 1e-3))); return; }      // de noche casi fija: con menos luces tiene que verse más oscuro
+    const q = l.slice(n * .1 | 0, n * .85 | 0), m = Math.exp(q.reduce((s, v) => s + Math.log(v + 1e-3), 0) / q.length); this.exp = Math.min(14, Math.max(.12, (this.plano ? .46 : .33) / m));
   }
   dibuja(opacidad = 1) {
     const r = this.r, antes = r.getRenderTarget(), auto = r.autoClear, tm = r.toneMapping, n = Math.max(1, this.pt.samples), t = this.pt.target, u = this.limpia.material.uniforms, L = [this.a, this.b]; r.autoClear = false; r.toneMapping = THREE.NoToneMapping;
@@ -167,6 +193,7 @@ export class Foto {
     for (let i = 0; i < vueltas; i++) { u.luz.value = de; u.primera.value = !i; u.salto.value = 1 << i; u.fuerza.value = f / (1 + i * .5); r.setRenderTarget(L[i % 2]); this.limpia.render(r); de = L[i % 2].texture; }
     const b = this.borron.material.uniforms; for (const [src, dst, d, p] of [[de, this.c, [2 / t.width, 0], true], [this.c.texture, this.d, [0, 2 / t.height], false]]) { b.luz.value = src; b.dir.value.set(...d); b.primera.value = p; r.setRenderTarget(dst); this.borron.render(r); }
     if (this.ajusta || (n < 40 && Number.isInteger(n))) { this._expone(); this.ajusta = false; }
-    r.setRenderTarget(antes); r.toneMapping = tm; const v = this.revela.material.uniforms; v.luz.value = de; v.exp0.value = this.exp; v.opacidad.value = opacidad; v.semilla.value = (n % 97) / 97; this.revela.render(r); r.autoClear = auto;
+    r.setRenderTarget(antes); r.toneMapping = tm; const v = this.revela.material.uniforms; v.luz.value = de; v.exp0.value = this.exp; if (this.plano && !this.luces) v.blanco.value.set(1.09, 1, .86); else v.blanco.value.set(1, 1, 1);      // en el plano, al aire libre, el cielo azulea los blancos
+    v.opacidad.value = opacidad; v.semilla.value = (n % 97) / 97; this.revela.render(r); r.autoClear = auto;
   }
 }

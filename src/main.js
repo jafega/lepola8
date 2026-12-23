@@ -6,7 +6,8 @@ import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { crearCasa, plano, habs, habDePano, dentro, aBorde, COTA, BLANCO, sueloInicial } from './casa.js';
 import { SUELOS, PAREDES, TELAS, COLOCACION, conPiezas, pieza, norma, segundo, muestra, imagenes, conImagenes } from './acabados.js';
-import { Foto, escenaFoto, cielo as cieloFoto } from './foto.js';
+import { Foto, escenaFoto, cielo as cieloFoto, cieloNoche } from './foto.js';
+import { FOCOS, aLuzDeDia, alumbra, aros, enciende, grupo as salaDe, luzDe, lucesFoto } from './luces.js';
 import { esquinas, pintaPapel } from './patron.js';
 import { TIPOS, construir, nuevo, obra, delPlano, viste } from './muebles.js';
 import { aPiezas } from './piezas.js';
@@ -43,7 +44,7 @@ const vacio = () => ({ v: 1, paredes: {}, suelos: {}, techos: {}, comunes: {}, c
 const inicial = () => ({ ...vacio(), items: [...obra(), ...delPlano()] });
 function enteraB(b) { b = { cosas: [], acabados: [], papeles: [], fav: [], colores: [], ...b }; b.cosas.forEach((c, i) => { c.id ||= c.archivo || 'cosa' + i; }); return b; }
 let estado = vacio(), biblioteca = enteraB(null), alm, ajustes = {}, lista = false;
-let vista = { hab: null, ver: 'b', corte: 3, nombres: true, andando: false };
+let vista = { hab: null, ver: 'b', corte: 3, nombres: true, andando: false, noche: false, focos: true };
 let sel = null;                                      // { que:'pared'|'suelo'|…|'mueble', id }
 const pasado = [], futuro = []; let foto = '';
 const mallas = new Map();                            // id -> { g, clave }
@@ -88,7 +89,7 @@ const COPIAS = 10, RATO = 30 * 60e3, esCopia = (v) => /^autocopia[a-z0-9]+$/.tes
 function apuntaCopia() { if (lista && !tC) tC = setTimeout(copiaYa, 15000); }
 function copiaYa(o) {
   if (!tC) return colaC; clearTimeout(tC); tC = 0; const ahora = Date.now(), nueva = !copia || ahora - copia.desde > RATO;
-  if (nueva) copia = { id: 'autocopia' + ahora.toString(36) + nuevoId().slice(0, 4), desde: ahora }; const c = copia; if (!vista.andando) c.mini = captura();      // paseando no: borraría la foto a medio revelar
+  if (nueva) copia = { id: 'autocopia' + ahora.toString(36) + nuevoId().slice(0, 4), desde: ahora }; const c = copia; if (!vista.andando && !conFoto()) c.mini = captura();      // con la foto no: borraría la foto a medio revelar
   const v = { id: c.id, nombre: 'Guardado automático', fecha: ahora, mini: c.mini, estado: structuredClone(estado) };
   return (colaC = colaC.then(async () => {
     try { await alm.escribe('version-' + v.id, v, { forzar: true, ...(o?.alSalir ? o : {}) }); if (nueva) for (const x of (await alm.versiones()).filter(esCopia).slice(COPIAS)) await alm.borraVersion(x.id); }
@@ -127,7 +128,7 @@ function sincroniza() {
       m.clave = k;
       if (it.tipo === 'propio') {
         if (!m.g.children.length) m.g.add(bulto(it));
-        construirPropio(it, alm).then((g) => { if (m.clave !== k) return; m.g.clear(); m.g.add(g); cambiosFoto++; marca(); pinta(true); }).catch(() => aviso(`No he podido cargar «${it.nombre}».`));
+        construirPropio(it, alm).then((g) => { if (m.clave !== k) return; m.g.clear(); m.g.add(g); cambiosFoto++; if (vista.noche) enciende(m.g, true); marca(); pinta(true); }).catch(() => aviso(`No he podido cargar «${it.nombre}».`));
       } else { m.g.traverse((o) => o.geometry?.dispose()); m.g.clear(); m.g.add(construir(it)); }
     }
     coloca(it);
@@ -136,6 +137,16 @@ function sincroniza() {
 }
 const bulto = (it) => { const o = new THREE.Mesh(new THREE.BoxGeometry(it.w, it.h, it.d), new THREE.MeshStandardMaterial({ color: '#c8d0dc', transparent: true, opacity: .5 })); o.position.y = it.h / 2; return o; };
 function coloca(it) { const g = mallas.get(it.id)?.g; if (!g) return; g.position.set(it.x, COTA[it.planta] + it.y, it.z); g.rotation.y = it.rot * Math.PI / 180; }
+
+// de noche: las luces del techo (si están encendidas) y las lámparas puestas
+const fondoNoche = new THREE.Color('#141a26'), losAros = aros(); escena.add(losAros);
+function luces() {
+  if (!vista.noche) return []; const l = vista.focos ? [...FOCOS] : [];
+  for (const it of estado.items) {
+    const g = mallas.get(it.id)?.g; if (!g || !g.visible) continue; g.updateMatrixWorld(true);
+    for (const [p, k] of luzDe(g, esTecho(it))) { g.localToWorld(p); l.push({ sala: habDe(it).id, planta: it.planta, x: p.x, y: p.y, z: p.z, fuerza: 7 * k }); }
+  } return l;
+}
 
 const enSalon = (x, z) => x < 1.5 && z > .6;
 function visibles() {
@@ -148,8 +159,10 @@ function visibles() {
   b.fachada.visible = p.fachada.visible = v === 'todo'; b.techos.visible = p.techos.visible = a;
   escena.fog.far = a ? 60 : 48; escena.fog.near = 34;
   // desde arriba el sol viene del lado de la cámara; paseando entra por los ventanales
-  escena.background = a ? cieloFoto() : colorFondo; render.toneMapping = a ? THREE.AgXToneMapping : THREE.NeutralToneMapping; render.toneMappingExposure = a ? 1.25 : 1;
-  if (a) sol.position.set(9, 8.2, 6.5).multiplyScalar(1.4); else sol.position.set(-11, 13, 5); cielo.intensity = a ? 1.5 : 1.15;
+  const n = vista.noche; escena.background = n ? a ? cieloNoche() : fondoNoche : a ? cieloFoto() : colorFondo; escena.backgroundIntensity = n && a ? 3 : 1; escena.fog.color.copy(n ? fondoNoche : colorFondo); render.toneMapping = a ? THREE.AgXToneMapping : THREE.NeutralToneMapping; render.toneMappingExposure = a ? 1.25 : 1;
+  if (a) sol.position.set(9, 8.2, 6.5).multiplyScalar(1.4); else sol.position.set(-11, 13, 5); cielo.intensity = n ? .1 : a ? 1.5 : 1.15;
+  sol.intensity = n ? .1 : 1.45; sol.color.set(n ? '#9db8ff' : '#fffaf2'); cielo.color.set(n ? '#9fb4e8' : '#ffffff'); escena.environmentIntensity = n ? .035 : .5; losAros.visible = n && a && vista.focos; document.body.classList.toggle('noche', n);
+  for (const m of mallas.values()) enciende(m.g, n);
   casa.sombras(a);
   casa.altura('b', a || v !== 'b' ? 9 : vista.corte); casa.altura('p', a || v !== 'p' ? 9 : vista.corte);
   for (const it of estado.items) { const m = mallas.get(it.id); if (m) m.g.visible = s ? it.planta === habs[s].planta && habDe(it).id === s : it.planta === 'p' ? v !== 'b' : v !== 'p' || enSalon(it.x, it.z); }
@@ -511,7 +524,7 @@ const estudio = { e: new THREE.Scene(), c: new THREE.PerspectiveCamera(28, 1.3, 
 function retrata(o, L = 168, A = 128, de = [.6, .45, 1], tipo = 'image/webp') {   // imagen de un objeto 3D
   estudio.c.aspect = L / A; estudio.c.updateProjectionMatrix(); const t = new THREE.WebGLRenderTarget(L, A, { samples: 4 }), b = new THREE.Box3().setFromObject(o), s = b.getBoundingSphere(new THREE.Sphere());
   estudio.e.add(o); estudio.c.position.copy(s.center).add(new THREE.Vector3(...de).normalize().multiplyScalar(s.radius / Math.sin(.235))); estudio.c.lookAt(s.center);
-  const px = new Uint8Array(L * A * 4), alfa = render.getClearAlpha(); render.setClearAlpha(0); render.setRenderTarget(t); render.clear(); render.render(estudio.e, estudio.c); render.readRenderTargetPixels(t, 0, 0, L, A, px); render.setRenderTarget(null); render.setClearAlpha(alfa); estudio.e.remove(o); t.dispose();
+  const px = new Uint8Array(L * A * 4), alfa = render.getClearAlpha(); render.setClearAlpha(0); render.setRenderTarget(t); render.clear(); const vuelve = aLuzDeDia(); render.render(estudio.e, estudio.c); vuelve(); render.readRenderTargetPixels(t, 0, 0, L, A, px); render.setRenderTarget(null); render.setClearAlpha(alfa); estudio.e.remove(o); t.dispose();
   const c = document.createElement('canvas'); c.width = L; c.height = A; const x = c.getContext('2d'), im = x.createImageData(L, A); for (let y = 0; y < A; y++) im.data.set(px.subarray((A - 1 - y) * L * 4, (A - y) * L * 4), y * L * 4);
   for (let i = 0; i < im.data.length; i += 4) { const q = im.data[i + 3] / 255; for (let j = 0; j < 3; j++) { const v = im.data[i + j] / 255 / (q || 1); im.data[i + j] = 255 * (v <= .0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - .055); } }
   if (tipo === 'canvas') { const f = document.createElement('canvas'); f.width = L; f.height = A; const y = f.getContext('2d'); x.putImageData(im, 0, 0); y.fillStyle = '#fff'; y.fillRect(0, 0, L, A); y.drawImage(c, 0, 0); return f; }
@@ -814,7 +827,7 @@ function ver(v) {
   else { const y = v === 'p' ? COTA.p : 0, d = v === vista.ver ? 0 : y - (vista.ver === 'p' ? COTA.p : 0); orbita.target.y += d; camara.position.y += d; }
   vista.ver = v; barra(); visibles(); if (sel && sel.que !== 'mueble') elige(null); else marca(); guardaVista();
 }
-function barra() { document.querySelectorAll('#plantas button').forEach((b) => { const s = !sola() && b.dataset.v === (vista.andando ? mira.pl : vista.ver); b.className = s ? 'si' : ''; b.setAttribute('aria-pressed', String(s)); }); $('#conFoto').setAttribute('aria-checked', String(conFoto)); $('#guardaFoto').hidden = !conFoto; $('#pasear').setAttribute('aria-pressed', String(vista.andando)); $('#corte').value = vista.corte; $('#corte').disabled = vista.ver === 'todo'; $('#nombres').setAttribute('aria-pressed', String(vista.nombres)); $('#habitacion').value = vista.hab || ''; $('#habitacion').classList.toggle('si', !!vista.hab); $('#toda').hidden = !vista.hab || vista.andando; $('#vaciar').textContent = sola() ? 'Vaciar esta' : 'Vaciar'; }
+function barra() { document.querySelectorAll('#plantas button').forEach((b) => { const s = !sola() && b.dataset.v === (vista.andando ? mira.pl : vista.ver); b.className = s ? 'si' : ''; b.setAttribute('aria-pressed', String(s)); }); for (const [q, si] of [['#conFoto', conFoto()], ['#deNoche', vista.noche], ['#focos', vista.focos]]) $(q).setAttribute('aria-checked', String(si)); $('#focos').hidden = !vista.noche; $('#guardaFoto').hidden = !conFoto(); $('#pasear').setAttribute('aria-pressed', String(vista.andando)); $('#corte').value = vista.corte; $('#corte').disabled = vista.ver === 'todo'; $('#nombres').setAttribute('aria-pressed', String(vista.nombres)); $('#habitacion').value = vista.hab || ''; $('#habitacion').classList.toggle('si', !!vista.hab); $('#toda').hidden = !vista.hab || vista.andando; $('#vaciar').textContent = sola() ? 'Vaciar esta' : 'Vaciar'; }
 $('#habitacion').append(h('option', { value: '' }, 'Toda la casa'), ...[['b', 'Planta baja'], ['p', 'Primera']].map(([pl, t]) => h('optgroup', { label: t }, HABS.filter((r) => r.planta === pl).map((r) => h('option', { value: r.id }, r.nombre)))));
 $('#habitacion').onchange = (e) => { aisla(e.target.value); e.target.blur(); }; $('#toda').onclick = () => aisla(null);
 document.querySelectorAll('#plantas button').forEach((b) => { b.onclick = () => ver(b.dataset.v); });
@@ -823,9 +836,11 @@ $('#nombres').onclick = () => { vista.nombres = !vista.nombres; barra(); pinta()
 $('#centrar').onclick = () => { centra(); guardaVista(); };
 orbita.addEventListener('end', () => guardaVista());
 function mirar() { camara.rotation.order = 'YXZ'; camara.rotation.set(mira.b, mira.a, 0); pinta(); }
-function teletransporta(pl) { mira.pl = pl; const [x, z, a] = pl === 'b' ? [.3, 6.6, .45] : [-.2, 1.2, .1]; camara.position.set(x, COTA[pl] + 1.6, z); if (vista.hab && habs[vista.hab].planta === pl) { const [q, w] = centroHab(habs[vista.hab]); if (libre(pl, q, w)) camara.position.set(q, COTA[pl] + 1.6, w); } mira.a = a; mira.b = -.08; mirar(); }
+function teletransporta(pl) { mira.pl = pl; const [x, z, a] = pl === 'b' ? [.3, 6.6, .45] : [-.2, 1.2, .1]; camara.position.set(x, COTA[pl] + 1.6, z); if (vista.hab && habs[vista.hab].planta === pl) { const [q, w] = centroHab(habs[vista.hab]); 
+    const altos = estado.items.filter((i) => i.planta === pl && mallas.get(i.id)).map((i) => new THREE.Box3().setFromObject(mallas.get(i.id).g).expandByScalar(.35));      // que los ojos no caigan dentro de una lámpara o un armario
+    busca: for (let d = 0; d < 2; d += .25) for (let k = 0; k < 12; k++) { const x = q + d * Math.cos(k * Math.PI / 6), z = w + d * Math.sin(k * Math.PI / 6), v = new THREE.Vector3(x, COTA[pl] + 1.6, z); if (libre(pl, x, z) && habEn(pl, x, z)?.id === vista.hab && !altos.some((b) => b.containsPoint(v))) { camara.position.copy(v); break busca; } } } mira.a = a; mira.b = -.08; mirar(); }
 function pasea(si, v, sitio) {
-  if (!si) sinProbar(); $('#fotos').hidden = !si; vista.andando = si; document.body.classList.toggle('andando', si); $('#mando').hidden = !si || !movil; orbita.enabled = !si;
+  sinProbar(); dice(''); vista.andando = si; document.body.classList.toggle('andando', si); $('#mando').hidden = !si || !movil; orbita.enabled = !si;
   if (si) { orbGuardada = camOrb(); camara.fov = innerWidth < innerHeight ? 82 : 66; if (sitio) { mira.pl = sitio.r.planta; mira.a = sitio.a; mira.b = -.08; camara.position.set(sitio.x, COTA[mira.pl] + 1.6, sitio.z); mirar(); } else teletransporta(vista.ver === 'p' ? 'p' : 'b'); aviso((sitio ? `${sitio.r.nombre}. ` : '') + (movil ? 'Desliza para mirar y usa el mando para andar.' : 'Arrastra para mirar. Anda con las flechas o W A S D.')); }
   else { camara.fov = 38; const o = orbGuardada; orbGuardada = null; camara.position.fromArray(o.p); orbita.target.fromArray(o.o); orbita.update(); if (v) { vista.ver = v; centra(); } }
   encuadra(); camara.updateProjectionMatrix(); elige(null); barra(); visibles(); 
@@ -905,33 +920,41 @@ $('#deshacer').onclick = () => va(pasado, futuro); $('#rehacer').onclick = () =>
 $('#abrirCatalogo').onclick = () => { elige(null); document.body.classList.toggle('catalogo'); };
 lienzo.addEventListener('pointerdown', () => document.body.classList.remove('catalogo'));
 
-// ---------- la foto del paseo ----------
+// ---------- la foto realista, en el plano o paseando ----------
 let foto3 = null, quieto = 0, firmaF = '', opacF = 0, hechasF = 0, ocupadoF = false, vistaF = 0; const MAXF = movil ? 260 : 700, PUNTOS = movil ? 420000 : 1100000;
 const nota = (k, v) => { try { return v === undefined ? localStorage.getItem(k) : localStorage.setItem(k, v); } catch { return null; } };
-let conFoto = nota('lepola-foto') !== 'no' && nota('lepola-foto') !== 'probando';      // «probando»: la última vez se quedó a medias (aparato sin fuerza)
-const dice = (x, lista3) => { $('#estadoFoto').textContent = conFoto ? x : ''; $('#guardaFoto').disabled = !lista3; };
-$('#conFoto').onclick = () => { conFoto = !conFoto; nota('lepola-foto', conFoto ? 'si' : 'no'); barra(); dice(''); pinta(); };
+const claveFoto = () => vista.andando ? 'lepola-foto' : 'lepola-foto-plano', quiere = { 'lepola-foto': nota('lepola-foto') !== 'no' && nota('lepola-foto') !== 'probando', 'lepola-foto-plano': nota('lepola-foto-plano') === 'si' };      // «probando»: la última vez se quedó a medias (aparato sin fuerza)
+function conFoto(v) { if (v !== undefined) { quiere[claveFoto()] = v; nota(claveFoto(), v ? 'si' : 'no'); } return quiere[claveFoto()]; }
+const dice = (x, lista3) => { $('#estadoFoto').textContent = conFoto() ? x : ''; $('#guardaFoto').disabled = !lista3; };
+$('#conFoto').onclick = () => { conFoto(!conFoto()); barra(); dice(''); pinta(); };
+$('#deNoche').onclick = () => { vista.noche = !vista.noche; barra(); visibles(); guardaVista(); }; $('#focos').onclick = () => { vista.focos = !vista.focos; barra(); visibles(); guardaVista(); };
 // si se sale a tiempo no es que el aparato no pueda: solo queda «probando» si la página se cae
-const sinProbar = () => { if (nota('lepola-foto') === 'probando') nota('lepola-foto', 'si'); }; addEventListener('pagehide', sinProbar);
+const sinProbar = () => { for (const k in quiere) if (nota(k) === 'probando') nota(k, 'si'); }; addEventListener('pagehide', sinProbar);
 function revela(dt) {
   quieto += dt; if (quieto < .3 || ocupadoF) return;
-  const { version, ...e } = estado, firma = JSON.stringify(e) + cambiosFoto + escena.uuid;
+  const { version, ...e } = estado, a = vista.andando, firma = JSON.stringify([e, cambiosFoto, a, vista.noche, vista.focos, !a && [vista.ver, vista.hab, vista.corte]]);
   if (!foto3 || firma !== firmaF) {                   // la casa ha cambiado: se prepara otra vez
     ocupadoF = true; dice('Preparando la foto…'); requestAnimationFrame(() => setTimeout(() => {
       try {
-        if (!vista.andando) return; if (nota('lepola-foto') !== 'si') nota('lepola-foto', 'probando');
+        if (!conFoto() || vista.andando !== a) return; if (nota(claveFoto()) !== 'si') nota(claveFoto(), 'probando');
         foto3 ||= Object.assign(new Foto(render), { ligero: movil }); foto3.e?.userData.libera(); casa.raiz.updateMatrixWorld(true); capaMuebles.updateMatrixWorld(true);
-        foto3.escena(escenaFoto(casa, capaMuebles, (o) => { for (; o; o = o.parent) if (o.userData.pick === 'mueble') return item(o.userData.id); }), camara); firmaF = firma; opacF = 0; hechasF = 0; vistaF = 1;
-      } catch (x) { console.warn(x); conFoto = false; nota('lepola-foto', 'no'); barra(); aviso('Este aparato no puede hacer la foto realista.'); } finally { ocupadoF = false; }
+        const ls = vista.noche ? lucesFoto(luces()) : null; foto3.escena(escenaFoto(casa, capaMuebles, (o) => { for (; o; o = o.parent) if (o.userData.pick === 'mueble') return item(o.userData.id); }, { plano: !a, luces: ls, giro: a ? 0 : GIRO }), camara, { luces: ls, plano: !a }); foto3.mueve(camara, llega); firmaF = firma; opacF = 0; hechasF = 0; vistaF = 1;
+      } catch (x) { console.warn(x); conFoto(false); barra(); aviso('Este aparato no puede hacer la foto realista.'); } finally { ocupadoF = false; }
     }, 30)); return;
   }
-  if (quieto - dt < .3 && !vistaF) { foto3.mueve(camara); opacF = 0; hechasF = 0; } vistaF = 0;
+  if (quieto - dt < .3 && !vistaF) { foto3.mueve(camara, llega); opacF = 0; hechasF = 0; } vistaF = 0;
   if (hechasF >= MAXF) return;
   foto3.ritmo(dt, PUNTOS); const n = foto3.avanza(camara); if (foto3.compilando) return dice('Preparando la foto…');
-  if (n >= 1 && nota('lepola-foto') === 'probando') nota('lepola-foto', 'si');
+  if (n >= 1 && nota(claveFoto()) === 'probando') nota(claveFoto(), 'si');
   dice(n >= MAXF ? 'Foto lista' : `Revelando la foto… ${Math.min(99, Math.round(100 * Math.sqrt(n / MAXF)))} %`, n >= 8);
   if (n < 4) return; const cada = n < 30 ? 1 : n < 120 ? 5 : 20; if (opacF >= 1 && Math.floor(n / cada) === Math.floor(hechasF / cada) && n < MAXF) return;
   opacF = Math.min(1, opacF + dt / .5); hechasF = n; dibujaFoto();
+}
+// en el plano el sol da desde el mismo lado que en la vista rápida; y solo se calculan las luces que pueden llegar a verse
+const GIRO = Math.atan2(6.5, 9) - Math.atan2(5, -11);
+function llega(l) {
+  if (vista.andando) { const c = camara.position, pl = c.y > COTA.p - .2 ? 'p' : 'b'; return (l.planta === pl || l.sala === 'salon') && Math.hypot(l.x - c.x, l.z - c.z) < 9; }
+  const s = sola(); return s ? salaDe(l.sala) === salaDe(s) : vista.ver === 'todo' || l.planta === vista.ver || l.sala === 'salon' && vista.ver === 'p';
 }
 function dibujaFoto() {
   if (opacF < 1) render.render(escena, camara); foto3.dibuja(opacF);
@@ -958,12 +981,12 @@ function pintaRotulos() {
 function tamano() { render.setSize(innerWidth, innerHeight, false); camara.aspect = innerWidth / innerHeight; encuadra(); camara.updateProjectionMatrix(); marco.material.resolution.set(innerWidth, innerHeight); pinta(); }
 addEventListener('resize', tamano); tamano();
 let antes = 0;
-function bucle(t) { requestAnimationFrame(bucle); const real = (t - antes) / 1000, dt = Math.min(.05, real); antes = t; if (vista.andando) anda(dt); else orbita.update(); if (sucio) { sucio = false; quieto = vistaF = 0; render.render(escena, camara); pintaRotulos(); if (vista.andando) dice(''); } else if (vista.andando && conFoto && !gesto && lista) revela(real); }
+function bucle(t) { requestAnimationFrame(bucle); const real = (t - antes) / 1000, dt = Math.min(.05, real); antes = t; if (vista.andando) anda(dt); else orbita.update(); if (sucio) { sucio = false; quieto = vistaF = 0; alumbra(luces()); render.render(escena, camara); pintaRotulos(); if (conFoto()) dice(''); } else if (conFoto() && !gesto && lista) revela(real); }
 (async () => {
   try {
     alm = await abrirAlmacen(); const [d, b, v, a] = await Promise.all([alm.lee('actual'), alm.lee('biblioteca'), alm.lee('vista'), alm.ajustes().catch(() => ({}))]);
     ajustes = a; biblioteca = enteraB(b); estado = d ? alDia({ ...vacio(), ...d.estado }) : inicial(); const listos = resuelve();
-    if (v) vista = { hab: HABS.some((r) => r.id === v.hab && r.planta === v.ver) ? v.hab : null, ver: v.ver, corte: v.corte === 2.7 ? 3 : v.corte, nombres: v.nombres, andando: false };
+    if (v) vista = { hab: HABS.some((r) => r.id === v.hab && r.planta === v.ver) ? v.hab : null, ver: v.ver, corte: v.corte === 2.7 ? 3 : v.corte, nombres: v.nombres, andando: false, noche: !!v.noche, focos: v.focos !== false };
     foto = JSON.stringify(estado); aplica(); barra(); botones(); catalogo();
     if (v?.cam) { camara.position.fromArray(v.cam); orbita.target.fromArray(v.obj); orbita.update(); } else centra();
     lista = true; if (listos) guarda(); vigila(); ponGuardado(alm.soloMemoria ? 'Sin guardar en este navegador' : d ? 'Guardado' : '', alm.soloMemoria);

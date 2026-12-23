@@ -68,11 +68,14 @@ input[type=range] { accent-color:var(--azul); width:100%; }
 #vista { position:fixed; left:50%; transform:translateX(-50%); bottom:calc(12px + env(safe-area-inset-bottom)); display:flex; gap:8px; align-items:center; background:var(--papel); border-radius:var(--r); box-shadow:var(--sombra); padding:6px 8px 6px 14px; }
 #vista input { width:110px; }
 #fotos { position:fixed; left:50%; transform:translateX(-50%); bottom:calc(12px + env(safe-area-inset-bottom)); display:flex; gap:10px; align-items:center; background:var(--papel); border-radius:var(--r); box-shadow:var(--sombra); padding:6px 8px; }
-#conFoto { display:flex; align-items:center; gap:8px; }
-#conFoto i { width:34px; height:20px; border-radius:10px; background:#75808d; position:relative; transition:background .15s; } #conFoto i::after { content:''; position:absolute; left:2px; top:2px; width:16px; height:16px; border-radius:50%; background:#fff; transition:transform .15s; }
-#conFoto[aria-checked=true] i { background:var(--azul); } #conFoto[aria-checked=true] i::after { transform:translateX(14px); }
+#fotos [role=switch] { display:flex; align-items:center; gap:8px; }
+#fotos [role=switch] i { width:34px; height:20px; border-radius:10px; background:#75808d; position:relative; transition:background .15s; } #fotos [role=switch] i::after { content:''; position:absolute; left:2px; top:2px; width:16px; height:16px; border-radius:50%; background:#fff; transition:transform .15s; }
+#fotos [role=switch][aria-checked=true] i { background:var(--azul); } #fotos [role=switch][aria-checked=true] i::after { transform:translateX(14px); }
 #estadoFoto { color:var(--suave); font-size:13px; font-variant-numeric:tabular-nums; min-width:160px; white-space:nowrap; }
 #estadoFoto:empty { display:none; }
+body:not(.andando) #fotos { bottom:calc(72px + env(safe-area-inset-bottom)); } body:not(.andando) #aviso { bottom:134px; }
+@media (min-width:1101px) { body:not(.andando) #fotos { left:auto; right:12px; transform:none; bottom:12px; max-width:calc(50vw - 208px); gap:6px; flex-wrap:wrap; justify-content:flex-end; } body:not(.andando) #aviso { bottom:76px; } }
+body.noche #rotulos { color:#fff; } body.noche #rotulos div { text-shadow:0 0 4px #0b0f18,0 0 8px #0b0f18; } body.noche #rotulos small { color:#d5dbe6; }
 #muneco { touch-action:none; cursor:grab; } #muneco svg,#llevado svg { fill:var(--azul); stroke:none; }
 #llevado { position:fixed; left:0; top:0; z-index:5; pointer-events:none; text-align:center; }
 #llevado svg { display:block; width:64px; height:64px; margin:auto; filter:drop-shadow(0 3px 4px rgba(27,36,48,.35)); } #llevado.no svg { fill:var(--suave); }
@@ -156,7 +159,10 @@ summary i { display:inline-block; width:16px; height:16px; border-radius:5px; bo
   #ficha { top:auto; left:0; right:0; bottom:0; width:auto; max-height:42dvh; border-radius:16px 16px 0 0; z-index:2; right:0; padding-bottom:calc(14px + env(safe-area-inset-bottom)); }
   .colores { grid-template-columns:repeat(9,minmax(0,1fr)); }
   #vista { left:auto; right:12px; transform:none; padding:4px 6px; }
-  #fotos { left:auto; right:12px; transform:none; max-width:calc(100vw - 172px); flex-wrap:wrap; justify-content:flex-end; gap:6px; } #estadoFoto { min-width:0; font-size:12px; white-space:normal; }
+  body #fotos,body:not(.andando) #fotos { left:12px; right:12px; transform:none; max-width:none; bottom:calc(68px + env(safe-area-inset-bottom)); flex-wrap:wrap; justify-content:center; gap:6px; padding:6px; }
+  #fotos [role=switch] { flex:1; justify-content:center; padding:8px 4px; font-size:13px; white-space:nowrap; } #fotos [role=switch] i { display:none; } #fotos [role=switch][aria-checked=true] { background:var(--azul); border-color:var(--azul); color:#fff; }
+  #estadoFoto { flex:1; min-width:0; font-size:12px; white-space:normal; } #guardaFoto { font-size:13px; }
+  body:not(.andando) #aviso,#aviso { bottom:calc(172px + env(safe-area-inset-bottom)); } #mando { bottom:calc(180px + env(safe-area-inset-bottom)); }
   #vista label,#centrar { display:none; } #vista input { width:80px; }
 }
 @media (prefers-reduced-motion:reduce) { * { transition:none !important; } }
