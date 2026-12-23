@@ -524,7 +524,7 @@ function traer(que, alTener, enlace) {
   } }, 'Traer'); u.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !b.disabled) b.click(); });
   const m = que === 'mueble', fich = $('#fichero'); fich.accept = m ? 'image/*,.glb,.gltf,.obj,.fbx,.stl' : 'image/*'; fich.multiple = m;
   dialogo(m ? 'Añadir un mueble tuyo' : 'Añadir un patrón o una baldosa', null, [['Cancelar']], h('div', {},
-    ajustes.enlaces && [h('label', { className: 'campo' }, m ? 'Enlace del producto en la tienda' : 'Enlace de la baldosa, el papel o la tela', h('div', { className: 'junto' }, u, b)), mal, h('p', { className: 'o' }, 'o')],
+    ajustes.enlaces && [h('label', { className: 'campo' }, m ? 'Enlace del producto en la tienda' : 'Enlace de la baldosa, el papel o la tela', h('div', { className: 'junto' }, u, b)), mal, h('p', { className: 'o' }, 'o')] || h('p', { className: 'claude' }, h('b', {}, 'Los enlaces aún no funcionan aquí'), 'Esta es la copia en un fichero. Para traer un producto con su enlace, o que Claude lo construya en 3D, hay que abrir la web publicada. Aquí puedes subir una foto o un modelo 3D.'),
     h('button', { className: 'ancho', onclick: () => fich.click() }, m ? 'Elegir fotos o un modelo 3D' : 'Elegir una foto'),
     h('p', { className: 'sep' }, m ? (ajustes.claude ? 'Con un enlace o con fotos, Claude construye el mueble en 3D. Si tienes varias fotos (de frente, de lado), elígelas juntas. También valen modelos GLB, OBJ, FBX o STL.' : 'Valen fotos y modelos GLB, OBJ, FBX o STL.') : 'Vale la foto de una baldosa, un papel pintado, una tela o una madera, aunque esté algo torcida.')));
   if (enlace) b.click();
