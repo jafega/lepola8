@@ -1,7 +1,7 @@
 // Usa la web como la usaría una persona, en Chromium. CAPTURAS=carpeta guarda imágenes.
 import { createRequire } from 'node:module';
 import { spawn } from 'node:child_process';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
@@ -13,12 +13,14 @@ const PARTES = [];
 // un cambio cualquiera, para que quede algo guardado
 const toque = async (p, guardado) => { await p.click('.poner:has-text("Butaca")'); await p.keyboard.press('Escape'); await guardado(p); };
 
-async function bloque(prueba) {                       // cada bloque, con su servidor y sus datos
+async function bloque(prueba, conTienda = false) {                       // cada bloque, con su servidor y sus datos
 const dir = await mkdtemp(join(tmpdir(), 'lepola-')), raiz = new URL('..', import.meta.url).pathname;
-const srv = spawn('python3', ['-u', 'server/lepola_server.py'], { cwd: raiz, env: { ...process.env, LEPOLA_SIN_SESION: '1', LEPOLA_DIR: dir, LEPOLA_PORT: '0' } });
+const buzon = join(dir, 'buzon'); if (conTienda) for (const d of ['peticiones', 'respuestas']) await mkdir(join(buzon, d), { recursive: true });
+if (conTienda) await writeFile(join(dir, 'foto.png'), Buffer.from(await conTienda(), 'base64'));
+const srv = spawn('python3', ['-u', conTienda ? 'tests/tienda_falsa.py' : 'server/lepola_server.py'], { cwd: raiz, env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1', LEPOLA_BUZON: buzon, LEPOLA_SIN_SESION: '1', LEPOLA_DIR: dir, LEPOLA_PORT: '0' } });
 const url = await new Promise((ok, mal) => { srv.stdout.once('data', (d) => ok(String(d).trim())); srv.once('exit', mal); });
 const errores = [];
-const abre = async (o = {}) => { const c = await nav.newContext({ viewport: { width: 1360, height: 850 }, ...o }), p = await c.newPage(); p.setDefaultTimeout(20000); p.on('pageerror', (e) => errores.push(e.message)); p.on('console', (m) => { if (m.type() === 'error' && !/404|409/.test(m.text())) errores.push(m.text()); }); await p.goto(url); await p.waitForSelector('#lista img', { state: 'attached' }); return p; };
+const abre = async (o = {}) => { const c = await nav.newContext({ viewport: { width: 1360, height: 850 }, ...o }), p = await c.newPage(); p.setDefaultTimeout(20000); p.on('pageerror', (e) => errores.push(e.message)); p.on('console', (m) => { if (m.type() === 'error' && !/400|404|409/.test(m.text())) errores.push(m.text()); }); await p.goto(url); await p.waitForSelector('#lista img', { state: 'attached' }); return p; };
 const foto = async (p, n) => { if (process.env.CAPTURAS) { await p.waitForTimeout(400); await p.screenshot({ path: join(process.env.CAPTURAS, n + '.png') }); } };
 const guardado = async (p) => { await p.waitForTimeout(150); await p.waitForFunction(() => document.querySelector('#guardado').textContent === 'Guardado'); };
 const doc = async () => (await (await fetch(url + 'api/doc/actual')).json()).datos.estado;
@@ -108,6 +110,44 @@ PARTES.push(async ({ dir, abre, foto, guardado, doc }) => {
   await q.click('[data-v=todo]'); await foto(q, 'entera'); await q.click('[data-v=b]'); await q.click('#pasear'); await q.waitForTimeout(500); await foto(q, 'paseo'); await q.keyboard.down('w'); await q.waitForTimeout(900); await q.keyboard.up('w'); await foto(q, 'paseo2'); paso('pasear por dentro');
 });
 
-const r = await Promise.allSettled(PARTES.map(bloque)); await nav.close();
+PARTES.push(async ({ dir, abre, foto, guardado, doc }) => {
+  const p = await abre(), biblio = async () => (await (await fetch(p.url() + 'api/doc/biblioteca')).json()).datos; let e;
+  // azulejo con juntas de color, y color propio
+  await p.mouse.click(975, 385); await p.waitForSelector('#ficha:not([hidden])'); assert.match(await p.inputValue('#ficha .libre input[type=text]'), /^#[0-9a-f]{6}$/);
+  await p.click('#ficha button:text-is("Azulejo")'); await p.click('#ficha [title="Petróleo"]'); await p.click('#ficha summary:has-text("Color de las juntas")'); await p.click('#ficha details [title="Mostaza"]');
+  await p.selectOption('#ficha select', 'espiga'); await p.locator('#ficha .medidas input').nth(2).fill('5'); await p.keyboard.press('Tab'); await guardado(p);
+  e = Object.values((await doc()).paredes); assert.deepEqual(e, [{ t: 'azulejo', c: '#2f5d68', p: { jc: '#cf9f3f', col: 'espiga', jm: 5 } }]); await foto(p, 'juntas');
+  await p.locator('#ficha .libre input[type=text]').first().fill('#123abc'); await p.keyboard.press('Tab'); await p.locator('#ficha button:text-is("Guardar color")').first().click(); await p.waitForSelector('#ficha [title="Mi color #123abc"]'); paso('juntas, colocación y colores propios');
+  // baldosa propia: en la pared y luego en el suelo
+  const png = await p.evaluate(() => { const c = document.createElement('canvas'); c.width = 200; c.height = 100; const x = c.getContext('2d'); x.fillStyle = '#efe6d2'; x.fillRect(0, 0, 200, 100); x.fillStyle = '#2f5d68'; x.fillRect(0, 0, 100, 50); return c.toDataURL().split(',')[1]; });
+  const f = join(dir, 'mi baldosa.png'); await writeFile(f, Buffer.from(png, 'base64'));
+  await p.click('#ficha button:text-is("Subir patrón o baldosa")'); await p.setInputFiles('#fichero', f); await p.waitForSelector('.esquinas'); await p.locator('dialog .medidas input').first().fill('30'); assert.equal(await p.locator('dialog .medidas input').nth(1).inputValue(), '15');
+  await p.click('dialog button:text-is("Guardar y usar")'); await p.waitForSelector('dialog', { state: 'hidden' }); await guardado(p);
+  e = Object.values((await doc()).paredes)[0]; assert.deepEqual([e.t, e.p.w, e.p.h], ['mia', 30, 15]); assert.match(e.p.img, /^[a-f0-9]{32}$/); assert.equal((await biblio()).acabados.length, 1);
+  await p.keyboard.press('Escape'); await p.mouse.click(1080, 440); await p.waitForFunction(() => /^Suelo/.test(document.querySelector('#ficha h2')?.textContent)); await p.click('.mios [title="mi baldosa"]'); await guardado(p); assert.equal(Object.values((await doc()).suelos)[0].p.img, e.p.img); await foto(p, 'baldosa'); paso('baldosa propia en pared y suelo');
+  // tela en un mueble, favorito y guardar mi versión
+  await p.keyboard.press('Escape'); await p.click('.poner:has-text("Butaca")'); await p.locator('#ficha summary:has-text("Material y patrón (principal)")').click(); await p.locator('#ficha .mios button').first().click(); await guardado(p);
+  assert.equal((await doc()).items.at(-1).c1.t, 'mia'); await p.click('#ficha button:text-is("☆ Favorito")'); await p.click('#ficha button:text-is("Guardar en Mis cosas")'); await p.waitForFunction(() => /Guardado en Mis cosas/.test(document.querySelector('#aviso').textContent)); await p.keyboard.press('Escape');
+  await p.click('.cosa:has-text("Puf") .estrella'); await p.waitForTimeout(500);
+  const q = await abre(); await q.click('#grupos button:text-is("Favoritos")'); assert.deepEqual(await q.$$eval('#lista .poner span', (x) => x.map((y) => y.textContent)), ['Puf', 'Butaca']); await foto(q, 'favoritos');
+  await q.click('#grupos button:text-is("Mis cosas")'); await q.click('.poner:has-text("Butaca")'); await guardado(q); e = (await doc()).items.at(-1); assert.deepEqual([e.tipo, e.c1.t], ['butaca', 'mia']); paso('telas, favoritos y muebles guardados');
+});
+const TIENDA = async ({ dir, url, abre, foto, guardado, doc }) => {
+  const p = await abre(), listo = () => p.waitForFunction(() => /Claude ha terminado/.test(document.querySelector('#aviso').textContent)); let e;
+  await p.click('#subir'); await p.fill('dialog input[type=url]', 'tienda.example/cerrada'); await p.keyboard.press('Enter'); await p.waitForFunction(() => /no deja leer/.test(document.querySelector('dialog .fallo')?.textContent)); await foto(p, 'enlace');
+  await p.fill('dialog input[type=url]', 'https://tienda.example/butaca'); await p.click('dialog button:text-is("Traer")'); await p.waitForSelector('dialog h2:text-is("De la tienda")');
+  assert.deepEqual(await p.$$eval('dialog input[type=number]', (x) => x.map((i) => i.value)), ['80', '75', '90']); assert.equal(await p.locator('.tira button').count(), 2); await foto(p, 'tienda');
+  await p.click('dialog button:text-is("Que lo construya Claude")'); await p.waitForSelector('dialog', { state: 'hidden' }); await p.waitForSelector('#ficha .claude'); await listo(); await guardado(p);
+  e = (await doc()).items.at(-1); assert.deepEqual([e.modo, e.ext, e.w, e.d, e.h, e.espera, e.nombre], ['modelo', 'piezas', .8, .75, .9, undefined, 'Butaca Olmo']); paso('un enlace se convierte en un mueble 3D');
+  assert.equal(await p.getAttribute('.tienda a', 'href'), 'https://tienda.example/butaca'); await p.click('#ficha summary:has-text("Tapicería")'); await p.locator('#ficha details[open] [title="Salvia"]').first().click(); await guardado(p); assert.deepEqual((await doc()).items.at(-1).partes, { tela: '#a9b7a0' }); await foto(p, 'partes'); paso('cambiar el color de cada parte');
+  const viejo = e.archivo; await p.fill('#ficha textarea', 'Más alta'); await p.click('#ficha button:text-is("Pedir cambio")'); await p.waitForFunction((v) => fetch('api/doc/actual').then((r) => r.json()).then((d) => d.datos.estado.items.at(-1).archivo !== v && !d.datos.estado.items.at(-1).espera), viejo, { polling: 500 });
+  await p.click('#ficha button:text-is("Modelo anterior")'); await guardado(p); assert.equal((await doc()).items.at(-1).archivo, viejo); paso('pedir un cambio y volver al anterior');
+  // si se cierra a medias, aparece hecho al volver
+  await p.keyboard.press('Escape'); await p.setInputFiles('#fichero', join(dir, 'foto.png')); await p.waitForSelector('.previa canvas'); await p.click('dialog button:text-is("Que lo construya Claude")'); await p.waitForSelector('dialog', { state: 'hidden' }); await guardado(p); await p.close();
+  const q = await abre(); await q.waitForFunction(() => /Claude ha terminado/.test(document.querySelector('#aviso').textContent)); await guardado(q); assert.equal((await doc()).items.at(-1).modo, 'modelo'); paso('lo termina aunque se cierre la página');
+};
+const sofa = async () => { const p = await nav.newPage(), b = await p.evaluate(() => { const c = document.createElement('canvas'); c.width = 300; c.height = 300; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, 300, 300); x.fillStyle = '#7a5c8f'; x.fillRect(60, 40, 180, 200); return c.toDataURL().split(',')[1]; }); await p.close(); return b; };
+
+const r = await Promise.allSettled([...PARTES.map((f) => bloque(f)), bloque(TIENDA, sofa)]); await nav.close();
 for (const x of r) if (x.status === 'rejected') { console.error(x.reason); process.exitCode = 1; }
 console.log(process.exitCode ? 'HAY FALLOS' : 'Todo bien, sin errores en la consola');

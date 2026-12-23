@@ -3,13 +3,14 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { px } from './casa.js';
+import { TELAS, acabar, uvMetros } from './acabados.js';
 
 const M = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: .8, ...o });
 const METAL = () => M('#b9bcc0', { metalness: .8, roughness: .3 });
 const CRISTAL = () => M('#cfe2ea', { transparent: true, opacity: .25, roughness: .05, depthWrite: false });
 
 class Taller {
-  constructor(it) { this.g = new THREE.Group(); Object.assign(this, { w: it.w, d: it.d, h: it.h }); this.a = M(it.c1 || '#ccc'); this.b = M(it.c2 || '#888'); }
+  constructor(it) { this.g = new THREE.Group(); Object.assign(this, { w: it.w, d: it.d, h: it.h }); const m = (a, def) => { const x = M(def); if (typeof a === 'object') x.userData.acabado = a; else if (a) x.color.set(a); return x; }; this.a = m(it.c1, '#ccc'); this.b = m(it.c2, '#888'); }
   mete(geo, m, x, y, z) { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = !m.transparent; o.receiveShadow = true; this.g.add(o); return o; }
   caja(w, h, d, x, y, z, m = this.a, r = 0) {        // y = base de la caja
     const R = Math.min(r, w / 2.05, h / 2.05, d / 2.05);
@@ -180,7 +181,11 @@ export const TIPOS = {
   }),
 };
 
-export function construir(it) { const t = new Taller(it); TIPOS[it.tipo].f(t); return t.g; }
+export function construir(it) { const t = new Taller(it); TIPOS[it.tipo].f(t); return viste(t.g); }
+/** Pone la textura a lo que tenga un acabado que no sea un color suelto. */
+export function viste(g) {
+  g.traverse((o) => { const a = o.isMesh && !Array.isArray(o.material) && o.material.userData.acabado; if (!a) return; if (!o.userData.uv) { uvMetros(o); o.userData.uv = 1; } acabar(o.material, a, TELAS); }); return g;
+}
 
 export function nuevo(tipo, planta, x, z, rot = 0, o = {}) {
   const T = TIPOS[tipo], [w, d, h] = o.m || T.m;

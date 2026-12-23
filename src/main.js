@@ -5,10 +5,11 @@ import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { crearCasa, plano, habs, habDePano, COTA, BLANCO, sueloInicial } from './casa.js';
-import { SUELOS, PAREDES } from './acabados.js';
-import { TIPOS, construir, nuevo, obra, delPlano } from './muebles.js';
+import { SUELOS, PAREDES, TELAS, COLOCACION, conPiezas, pieza, norma, segundo, muestra, imagenes, conImagenes } from './acabados.js';
+import { esquinas } from './patron.js';
+import { TIPOS, construir, nuevo, obra, delPlano, viste } from './muebles.js';
 import { abrirAlmacen, Conflicto, SinSesion } from './almacen.js';
-import { construirPropio, leeModelo, leeFoto, recorta, aBlob, miniatura, extension, EXT_MODELO } from './propios.js';
+import { construirPropio, partesDe, leeModelo, leeFoto, recorta, aBlob, miniatura, extension, EXT_MODELO } from './propios.js';
 
 const $ = (s) => document.querySelector(s);
 function h(tag, p = {}, ...hijos) {
@@ -38,7 +39,8 @@ orbita.addEventListener('change', () => pinta());
 // ---------- estado ----------
 const vacio = () => ({ v: 1, paredes: {}, suelos: {}, techos: {}, comunes: {}, cerradas: [], items: [] });
 const inicial = () => ({ ...vacio(), items: [...obra(), ...delPlano()] });
-let estado = vacio(), biblioteca = { cosas: [] }, alm, lista = false;
+function enteraB(b) { b = { cosas: [], acabados: [], fav: [], colores: [], ...b }; b.cosas.forEach((c, i) => { c.id ||= c.archivo || 'cosa' + i; }); return b; }
+let estado = vacio(), biblioteca = enteraB(null), alm, ajustes = {}, lista = false;
 let vista = { ver: 'b', corte: 2.7, nombres: true, andando: false };
 let sel = null;                                      // { que:'pared'|'suelo'|…|'mueble', id }
 const pasado = [], futuro = []; let foto = '';
@@ -48,7 +50,7 @@ function registra() {                                // apunta el cambio para de
   const s = JSON.stringify(estado); if (s === foto) return;
   pasado.push(foto); if (pasado.length > 80) pasado.shift(); futuro.length = 0; foto = s; botones(); guarda();
 }
-function va(de, a) { if (!de.length) return; a.push(foto); foto = de.pop(); estado = JSON.parse(foto); if (sel?.que === 'mueble' && !item(sel.id)) sel = null; aplica(); botones(); guarda(); }
+function va(de, a) { if (!de.length) return; a.push(foto); foto = de.pop(); estado = JSON.parse(foto); if (resuelve()) foto = JSON.stringify(estado); if (sel?.que === 'mueble' && !item(sel.id)) sel = null; aplica(); botones(); guarda(); }
 function botones() { $('#deshacer').disabled = !pasado.length; $('#rehacer').disabled = !futuro.length; }
 const item = (id) => estado.items.find((i) => i.id === id);
 
@@ -88,7 +90,7 @@ addEventListener('beforeunload', (e) => { if (pendiente || guardando) e.preventD
 function aplica() {
   casa.pintar(estado); sincroniza(); marca(); ficha(); pinta(true);
 }
-const claveDe = ({ id, x, y, z, rot, planta, fijo, obra: o, nombre, ...r }) => JSON.stringify(r);
+const claveDe = ({ id, x, y, z, rot, planta, fijo, obra: o, nombre, cosa, espera, ...r }) => JSON.stringify(r);
 function sincroniza() {
   const vivos = new Set(estado.items.map((i) => i.id));
   for (const [id, m] of mallas) if (!vivos.has(id)) { m.g.removeFromParent(); mallas.delete(id); }
@@ -262,12 +264,46 @@ const PALETA = [['Blanco roto', '#f4f2ee'], ['Lino', '#e8dfd0'], ['Arena', '#d8c
   ['Salvia', '#a9b7a0'], ['Oliva', '#75795a'], ['Verde bosque', '#34493f'], ['Azul niebla', '#b3c5d0'], ['Petróleo', '#2f5d68'], ['Marino', '#26364f'], ['Terracota', '#c06c4c'], ['Rosa empolvado', '#dcb8ac'], ['Mostaza', '#cf9f3f']];
 function colores(actual, cambia) {                    // cambia(color, definitivo)
   const caja = h('div'), hex = h('input', { type: 'text', value: actual, maxLength: 7, 'aria-label': 'Código de color' }), lib = h('input', { type: 'color', value: actual, 'aria-label': 'Elegir cualquier color' });
-  const bs = PALETA.map(([n, c]) => h('button', { title: n, 'aria-label': n, fondo: c, className: c === actual ? 'si' : '', onclick: () => pon(c, true) }));
-  const pon = (c, fin) => { lib.value = hex.value = c; bs.forEach((b, i) => { b.className = PALETA[i][1] === c ? 'si' : ''; }); cambia(c); pinta(); if (fin) registra(); };
+  const zona = h('div', { className: 'colores' }), mas = h('button', { type: 'button', onclick: () => { const c = lib.value; cambiaBiblio((b) => { b.colores = b.colores.includes(c) === quita ? b.colores.filter((x) => x !== c) : b.colores; if (!quita && !b.colores.includes(c)) b.colores.push(c); }); monta(); } }); let bs = [], quita = false;
+  const monta = () => { const cs = [...PALETA, ...biblioteca.colores.map((c) => ['Mi color ' + c, c])]; bs = cs.map(([n, c]) => h('button', { type: 'button', title: n, 'aria-label': n, fondo: c, onclick: () => pon(c, true) })); bs.forEach((b, i) => { b.dataset.c = cs[i][1]; }); zona.replaceChildren(...bs); senala(lib.value); };
+  const senala = (c) => { const i = caja.closest('details')?.querySelector(':scope>summary>i'); if (i) i.style.background = c; bs.forEach((b) => { b.className = b.dataset.c === c ? 'si' : ''; }); quita = biblioteca.colores.includes(c); mas.textContent = quita ? 'Quitar de mis colores' : 'Guardar color'; mas.hidden = !quita && PALETA.some((p) => p[1] === c); };
+  const pon = (c, fin) => { lib.value = hex.value = c; senala(c); cambia(c); pinta(); if (fin) registra(); };
   lib.addEventListener('input', () => pon(lib.value)); lib.addEventListener('change', () => pon(lib.value, true));
   hex.addEventListener('change', () => { let c = hex.value.trim().toLowerCase(); if (c[0] !== '#') c = '#' + c; if (/^#[0-9a-f]{6}$/.test(c)) pon(c, true); else hex.value = lib.value; });
-  caja.append(h('div', { className: 'colores' }, bs), h('div', { className: 'libre' }, lib, hex)); return caja;
+  caja.append(zona, h('div', { className: 'libre' }, lib, hex, mas)); monta(); return caja;
 }
+const abiertos = new Set();                           // qué apartados plegables están abiertos
+function plegado(titulo, muestraC, ...hijos) {
+  const d = h('details', { open: abiertos.has(titulo) }, h('summary', {}, muestraC && h('i', { fondo: muestraC }), titulo), ...hijos); d.addEventListener('toggle', () => { if (d.open) abiertos.add(titulo); else abiertos.delete(titulo); }); return d;
+}
+// Editor de un acabado: material de la lista o patrón propio, color y, si son piezas, medidas, juntas y colocación.
+// cambia(acabado, loCambiado); un color liso se guarda como texto suelto si o.simple.
+function editor(valor, def, tabla, cambia, o = {}) {
+  let a = norma(valor, def); const caja = h('div', { className: 'editor' }), base = (t) => tabla[t]?.color || (typeof def === 'string' ? def : def?.c) || '#f4f2ee';
+  const set = (p, fin, otra) => { a = { ...a, ...p }; cambia(o.simple && a.t === 'liso' && !a.p ? a.c : structuredClone(a), p); pinta(); if (fin) registra(); if (otra) monta(); };
+  const p = (x, fin, otra) => set({ t: a.t, p: { ...a.p, ...x } }, fin, otra);
+  const mio = (m) => set({ t: 'mia', c: '#ffffff', p: structuredClone(m.p) }, true, true);
+  function monta() {
+    const tipos = trozos(Object.entries(tabla).map(([k, v]) => [k, v.nombre]), a.t, (t) => set({ t, p: undefined, ...(a.t === 'mia' || tabla[t].color ? { c: base(t) } : {}) }, true, true));
+    const mios = h('div', { className: 'mios' }, biblioteca.acabados.map((m) => h('button', { type: 'button', title: m.nombre, 'aria-label': m.nombre, 'aria-pressed': String(a.t === 'mia' && a.p?.img === m.p.img), onclick: () => mio(m) }, h('img', { src: m.mini, alt: '' }))));
+    const subir = h('button', { type: 'button', className: 'ancho', onclick: () => traer('acabado', mio) }, 'Subir patrón o baldosa');
+    const material = [tipos, h('h3', {}, 'Mis patrones y baldosas'), mios, subir], r = [];
+    const color = [h('h3', {}, a.t === 'mia' ? 'Teñir (en blanco, como en la foto)' : 'Color'), colores(a.c, (c) => set({ c }))];
+    if (o.simple) r.push(...color, plegado(o.titulo || 'Material y patrón', null, ...material)); else if (tabla === SUELOS) r.push(h('h3', {}, 'Material'), ...material, ...color); else r.push(...color, h('h3', {}, 'Acabado'), ...material);
+    if (conPiezas(a.t)) {
+      const q = pieza(a), campo = (t, k, max) => h('label', {}, t, h('input', { type: 'number', min: k === 'jm' ? 0 : .5, max, step: 'any', value: +(+q[k]).toFixed(1), onchange: (e) => { const v = +e.target.value; if (v >= (k === 'jm' ? 0 : .5) && v <= max) p({ [k]: v }, true); else e.target.value = pieza(a)[k]; } }));
+      const col = h('select', { 'aria-label': 'Colocación', onchange: () => p({ col: col.value }, true, true) }, Object.entries(COLOCACION).filter(([k]) => k !== 'espejo' || a.t === 'mia').map(([k, t]) => h('option', { value: k, selected: k === q.col }, t)));
+      r.push(h('h3', {}, 'Piezas y juntas'), h('div', { className: 'medidas' }, campo('Ancho (cm)', 'w', 400), campo('Alto (cm)', 'h', 400), campo('Junta (mm)', 'jm', 50)), h('label', { className: 'sep' }, 'Colocación', col),
+        h('label', { className: 'marca' }, h('input', { type: 'checkbox', checked: q.giro === 45, onchange: (e) => p({ giro: e.target.checked ? 45 : 0 }, true) }), 'En diagonal'),
+        plegado('Color de las juntas', q.jc, colores(q.jc, (c) => p({ jc: c }))), (a.t === 'hidraulico' || q.col === 'damero') && plegado('Segundo color', segundo(a), colores(segundo(a), (c) => p({ c2: c }))));
+      const m = a.t === 'mia' && biblioteca.acabados.find((x) => x.p.img === a.p?.img);
+      if (m) r.push(h('div', { className: 'fila aparte' }, h('button', { type: 'button', onclick: () => { cambiaBiblio((b) => { const x = b.acabados.find((y) => y.id === m.id); if (x) x.p = structuredClone(a.p); }); aviso('Guardado con estas medidas y juntas.'); } }, 'Guardar así'), seguro('Quitar de la lista', () => { cambiaBiblio((b) => { b.acabados = b.acabados.filter((x) => x.id !== m.id); }); monta(); })));
+    } else if (['madera', 'espiga', 'rayas', 'lamas'].includes(a.t)) r.push(h('label', { className: 'marca' }, h('input', { type: 'checkbox', checked: a.p?.giro === 90, onchange: (e) => p({ giro: e.target.checked ? 90 : 0 }, true) }), 'Girar el dibujo 90°'));
+    caja.replaceChildren(...r.filter(Boolean));
+  }
+  monta(); return caja;
+}
+function seguro(texto, f) { const b = h('button', { type: 'button', className: 'peligro', onclick: () => { if (b.dataset.seguro) f(); else { b.dataset.seguro = 1; b.textContent = '¿Seguro?'; } } }, texto); return b; }
 let ambito = 'esta';
 function segmento(ops, actual, f) { return h('div', { className: 'fila' }, ops.map(([v, t]) => h('button', { 'aria-pressed': String(v === actual), onclick: () => f(v) }, t))); }
 const sobre = (que, id) => {                          // a qué paredes, suelos o techos afecta el cambio
@@ -286,36 +322,37 @@ function ficha() {
     const r = habDePano(sel.id), p = r.panos.find((k) => k.id === sel.id), a = estado.paredes[sel.id] || { t: 'liso', c: BLANCO };
     cab('Pared', `${r.nombre}, ${Math.hypot(p.b[0] - p.a[0], p.b[1] - p.a[1]).toFixed(2).replace('.', ',')} m`);
     tit('Aplicar a'); f.append(ambitos([['esta', 'Esta pared'], ['hab', 'Habitación'], ['planta', 'Planta'], ['casa', 'Casa']]));
-    const pon = (o) => { for (const id of sobre('pared', sel.id)) estado.paredes[id] = { ...a, ...estado.paredes[id], ...o }; casa.pintar(estado); pinta(); };
-    tit('Color'); f.append(colores(a.c, (c) => pon({ c })));
-    tit('Acabado'); f.append(trozos(Object.entries(PAREDES).map(([k, v]) => [k, v.nombre]), a.t, (t) => { pon({ t }); registra(); ficha(); }));
+    f.append(editor(estado.paredes[sel.id], a, PAREDES, (n, o) => { for (const id of sobre('pared', sel.id)) estado.paredes[id] = { ...a, ...estado.paredes[id], ...structuredClone(o) }; casa.pintar(estado); }));
     if (estado.paredes[sel.id]) f.append(h('div', { className: 'fila aparte' }, h('button', { onclick: () => { for (const id of sobre('pared', sel.id)) delete estado.paredes[id]; casa.pintar(estado); registra(); ficha(); pinta(); } }, 'Volver a blanco')));
   } else if (sel.que === 'suelo') {
     const r = habs[sel.id], a = estado.suelos[sel.id] || sueloInicial(sel.id); cab('Suelo', `${r.nombre}, ${r.area.toFixed(1).replace('.', ',')} m²`);
     tit('Aplicar a'); f.append(ambitos([['esta', 'Esta habitación'], ['planta', 'Planta'], ['casa', 'Casa']]));
-    const pon = (o) => { for (const id of sobre('suelo', sel.id)) estado.suelos[id] = { ...a, ...o }; casa.pintar(estado); pinta(); };
-    tit('Material'); f.append(trozos(Object.entries(SUELOS).map(([k, v]) => [k, v.nombre]), a.t, (t) => { pon({ t, c: SUELOS[t].color }); registra(); ficha(); }));
-    tit('Color'); f.append(colores(a.c, (c) => { a.c = c; pon({ c }); }));
+    f.append(editor(a, a, SUELOS, (n) => { for (const id of sobre('suelo', sel.id)) estado.suelos[id] = structuredClone(n); casa.pintar(estado); }));
   } else if (sel.que === 'techo') {
     cab('Techo', habs[sel.id].nombre); tit('Aplicar a'); f.append(ambitos([['esta', 'Este techo'], ['planta', 'Planta'], ['casa', 'Casa']]));
-    tit('Color'); f.append(colores(estado.techos[sel.id] || '#fbfaf8', (c) => { for (const id of sobre('techo', sel.id)) estado.techos[id] = c; casa.pintar(estado); }));
+    f.append(editor(estado.techos[sel.id], '#fbfaf8', PAREDES, (n) => { for (const id of sobre('techo', sel.id)) estado.techos[id] = structuredClone(n); casa.pintar(estado); }, { simple: 1 }));
   } else if (sel.que === 'mueble') fichaMueble(f, cab, tit);
   else {
     const T = { fachada: ['Fachada', '#efece6'], carpinteria: ['Ventanas y barandillas', '#2f3336'], escalera: ['Escalera', '#c9a57b'], puerta: ['Puertas', '#f1efea'] }[sel.que], k = sel.que === 'puerta' ? 'puertas' : sel.que;
     cab(...(sel.que === 'puerta' ? ['Puerta', 'El color vale para todas las puertas'] : [T[0]]));
     if (sel.que === 'puerta' && sel.id !== 'puertas') { const c = estado.cerradas.includes(sel.id); f.append(h('div', { className: 'fila' }, h('button', { onclick: () => { estado.cerradas = c ? estado.cerradas.filter((x) => x !== sel.id) : [...estado.cerradas, sel.id]; casa.pintar(estado); registra(); ficha(); pinta(true); } }, c ? 'Abrir' : 'Cerrar'))); }
-    tit('Color'); f.append(colores(estado.comunes[k] || T[1], (c) => { estado.comunes[k] = c; casa.pintar(estado); }));
+    const tabla = { fachada: PAREDES, escalera: SUELOS, puertas: TELAS }[k], pon = (c) => { estado.comunes[k] = c; casa.pintar(estado); };
+    if (tabla) f.append(editor(estado.comunes[k], T[1], tabla, pon, { simple: 1 })); else { tit('Color'); f.append(colores(estado.comunes[k] || T[1], pon)); }
   }
   f.scrollTop = arriba;
 }
 const ambitos = (ops) => { if (!ops.some(([v]) => v === ambito)) ambito = 'esta'; return trozos(ops, ambito, (v) => { ambito = v; ficha(); }); };
-function trozos(ops, actual, f) { const r = h('div'); for (let i = 0; i < ops.length; i += ops.length === 4 ? 2 : 3) r.append(segmento(ops.slice(i, i + (ops.length === 4 ? 2 : 3)), actual, f)); return r; }
+function trozos(ops, actual, f) { const r = h('div'); r.className = 'trozos'; for (let i = 0; i < ops.length; i += ops.length === 4 ? 2 : 3) r.append(segmento(ops.slice(i, i + (ops.length === 4 ? 2 : 3)), actual, f)); return r; }
 
 const nombreDe = (it) => it.nombre || TIPOS[it.tipo]?.nombre || 'Mueble';
 function fichaMueble(f, cab, tit) {
   const it = item(sel.id); if (!it) return; const T = TIPOS[it.tipo];
   cab(nombreDe(it), habEn(it.planta, it.x, it.z)?.nombre);
   const cambia = (fin) => { sincroniza(); marca(); if (fin) registra(); };
+  const c = biblioteca.cosas.find((x) => x.id === it.cosa), clave = c ? 'cosa:' + c.id : it.tipo !== 'propio' ? 'tipo:' + it.tipo : null;
+  if (/^https?:/.test(c?.url)) f.append(h('p', { className: 'tienda' }, h('a', { href: c.url, target: '_blank', rel: 'noopener noreferrer' }, 'Ver en la tienda'), c.precio && ` · ${c.precio}`));
+  if (c?.tarea) f.append(h('p', { className: 'claude' }, h('b', {}, 'Claude lo está construyendo'), marcha[c.tarea] === 'cola' ? 'En cola. ' : 'Tarda unos minutos. ', 'Puedes seguir con otra cosa o cerrar: aparecerá solo.'));
+  else if (c?.error) f.append(h('p', { className: 'claude mal' }, h('b', {}, 'Claude no ha podido'), c.error), h('div', { className: 'fila' }, h('button', { onclick: () => encarga(c, c.pedido) }, 'Volver a intentarlo')));
   f.append(h('label', { className: 'marca' }, h('input', { type: 'checkbox', checked: !!it.fijo, onchange: (e) => { it.fijo = e.target.checked ? 1 : 0; registra(); ficha(); } }), 'Bloqueado (no se mueve al arrastrar)'));
   if (!esPared(it)) {
     tit('Girar'); const r = h('input', { type: 'range', min: 0, max: 359, value: it.rot, 'aria-label': 'Giro en grados', oninput: () => { it.rot = +r.value; coloca(it); marca(); pinta(true); }, onchange: () => registra() });
@@ -329,11 +366,19 @@ function fichaMueble(f, cab, tit) {
   } }))));
   f.append(m); if (it.tipo === 'propio') f.append(h('label', { className: 'marca' }, h('input', { type: 'checkbox', checked: prop, onchange: (e) => { prop = e.target.checked; } }), 'Mantener proporciones'));
   if (!esTecho(it)) { const v = h('input', { type: 'range', min: 0, max: Math.round(plano.alto[it.planta] * 100), value: Math.round(it.y * 100), 'aria-label': 'Altura sobre el suelo', oninput: () => { it.y = v.value / 100; coloca(it); marca(); t2.textContent = `Altura sobre el suelo: ${v.value} cm`; pinta(true); }, onchange: () => registra() }); const t2 = h('h3', {}, `Altura sobre el suelo: ${v.value} cm`); f.append(t2, v); }
-  if (T) { tit(['cama', 'cama1'].includes(it.tipo) ? 'Color de la ropa de cama' : 'Color principal'); f.append(colores(it.c1, (c) => { it.c1 = c; cambia(); })); tit('Color secundario'); f.append(colores(it.c2, (c) => { it.c2 = c; cambia(); })); }
+  if (T) for (const [k, t] of [['c1', ['cama', 'cama1'].includes(it.tipo) ? 'Ropa de cama' : 'Color principal'], ['c2', 'Color secundario']]) { f.append(h('h2', { className: 'parte' }, t), editor(it[k], T.c[k === 'c1' ? 0 : 1], TELAS, (n) => { it[k] = n; cambia(); }, { simple: 1, titulo: `Material y patrón (${k === 'c1' ? 'principal' : 'secundario'})` })); }
+  else if (it.ext === 'piezas' && it.modo === 'modelo') {
+    const z = h('div'); f.append(h('h3', {}, 'Colores y telas'), z);
+    partesDe(it, alm).then((ps) => z.replaceChildren(...Object.entries(ps).map(([k, m]) => { const v = it.partes?.[k] || m.color, t = String(m.nombre || k).slice(0, 30); return plegado(t, norma(v).c, editor(v, m.color, TELAS, (n) => { it.partes = { ...it.partes, [k]: n }; cambia(); }, { simple: 1, titulo: `Tela o patrón: ${t.toLowerCase()}` })); }), ...(it.partes ? [h('div', { className: 'fila aparte' }, h('button', { onclick: () => { delete it.partes; cambia(true); ficha(); } }, 'Colores originales'))] : []))).catch(() => {});
+    if (ajustes.claude && c && !c.tarea) {
+      const q = h('textarea', { rows: 3, maxLength: 1000, placeholder: 'Por ejemplo: los brazos son más finos y las patas, negras', 'aria-label': 'Qué hay que cambiar' });
+      f.append(h('h3', {}, 'Pedir un cambio a Claude'), q, h('div', { className: 'fila' }, h('button', { onclick: (e) => { if (q.value.trim()) { e.target.disabled = true; retoca(c, it, q.value.trim()).catch((x) => { aviso(x.message); e.target.disabled = false; }); } } }, 'Pedir cambio'), c.anterior && h('button', { onclick: () => vuelve(c, it) }, 'Modelo anterior')));
+    }
+  }
   else if (it.modo === 'modelo') { tit('Teñir el modelo'); f.append(colores(it.tinte || '#ffffff', (c) => { it.tinte = c; cambia(); })); if (it.tinte) f.append(h('div', { className: 'fila' }, h('button', { onclick: () => { delete it.tinte; cambia(true); ficha(); } }, 'Colores originales'))); }
   else if (it.modo === 'caja') { tit('Color de los lados'); f.append(colores(it.c1, (c) => { it.c1 = c; cambia(); })); }
   f.append(h('h3', {}, 'Planta'), segmento([['b', 'Planta baja'], ['p', 'Primera']], it.planta, (p) => { it.planta = p; if (vista.ver !== 'todo') ver(p); cambia(true); ficha(); }));
-  f.append(h('h3', {}, ' '), h('div', { className: 'fila' }, h('button', { onclick: duplica }, 'Duplicar'), h('button', { className: 'peligro', onclick: borra }, 'Quitar')));
+  f.append(h('h3', {}, ' '), h('div', { className: 'fila' }, clave && h('button', { onclick: () => { favorito(clave); ficha(); } }, biblioteca.fav.includes(clave) ? '★ Favorito' : '☆ Favorito'), h('button', { onclick: () => guardaMio(it) }, 'Guardar en Mis cosas')), h('div', { className: 'fila' }, h('button', { onclick: duplica }, 'Duplicar'), h('button', { className: 'peligro', onclick: borra }, 'Quitar')));
 }
 function gira(g) { const it = item(sel?.id); if (!it || esPared(it)) return; it.rot = ((Math.round(it.rot + g) % 360) + 360) % 360; coloca(it); marca(); registra(); pinta(true); }
 function duplica() { const it = item(sel?.id); if (!it) return; const n = { ...structuredClone(it), id: nuevo('silla', 'b', 0, 0).id, fijo: 0, obra: 0, x: it.x + (esPared(it) ? 0 : .4), z: it.z + (esPared(it) ? 0 : .4) }; estado.items.push(n); sel = { que: 'mueble', id: n.id }; aplica(); registra(); }
@@ -344,7 +389,7 @@ const dlg = $('#dialogo');
 function dialogo(titulo, texto, acciones, cuerpo) {
   dlg.replaceChildren(h('div', { className: 'dlg' }, h('h2', {}, titulo), texto && h('p', {}, texto), cuerpo, acciones && h('div', { className: 'pie' }, acciones.map(([t, f, c]) => h('button', { className: c || '', onclick: () => { dlg.close(); f?.(); } }, t))))); if (!dlg.open) dlg.showModal();
 }
-function carga(e, que) { estado = { ...vacio(), ...structuredClone(e) }; sel = null; aplica(); registra(); aviso(que); }
+function carga(e, que) { estado = { ...vacio(), ...structuredClone(e) }; resuelve(); sel = null; aplica(); registra(); aviso(que); }
 $('#vaciar').onclick = () => {
   const op = (t, s, f) => h('button', { onclick: async () => { dlg.close(); try { await copiaAntes(); } catch { aviso('No he podido guardar la copia, así que no he vaciado nada.'); return; } f(); } }, h('b', {}, t), h('small', {}, s));
   const quita = (todo) => { estado.items = todo ? [] : estado.items.filter((i) => i.obra); };
@@ -375,74 +420,199 @@ $('#versiones').onclick = async () => {
 
 // ---------- catálogo ----------
 let grupo = 'Salón'; const minis = {};
-const GRUPOS = ['Mis cosas', ...new Set(Object.values(TIPOS).map((t) => t.grupo))];
+const GRUPOS = ['Favoritos', 'Mis cosas', ...new Set(Object.values(TIPOS).map((t) => t.grupo))];
 function catalogo() {
   $('#grupos').replaceChildren(...GRUPOS.map((g) => h('button', { role: 'tab', 'aria-selected': String(g === grupo), onclick: () => { grupo = g; catalogo(); } }, g)));
   const l = $('#lista'); l.scrollTop = 0;
-  if (grupo === 'Mis cosas') l.replaceChildren(...(biblioteca.cosas.length ? biblioteca.cosas.map((c) => h('div', { className: 'cosa' }, h('button', { className: 'poner', onclick: () => ponCosa(c) }, c.mini && h('img', { src: c.mini, alt: '' }), c.nombre), h('button', { className: 'quitar', 'aria-label': `Quitar ${c.nombre} de la lista`, onclick: () => { biblioteca.cosas = biblioteca.cosas.filter((x) => x !== c); catalogo(); guardaBiblio(); } }, '✕'))) : [h('p', {}, 'Aquí aparecerá lo que subas: el sofá que has visto, una lámpara, un cuadro… Vale una foto o un modelo 3D.')]));
-  else l.replaceChildren(...Object.entries(TIPOS).filter(([, t]) => t.grupo === grupo).map(([k, t]) => h('div', { className: 'cosa' }, h('button', { className: 'poner', onclick: () => anade(nuevo(k, 'b', 0, 0)) }, h('img', { src: mini(k), alt: '' }), t.nombre))));
+  const carta = (clave, nombre, img, pone, extra) => h('div', { className: 'cosa' }, h('button', { className: 'poner', onclick: pone }, img && h('img', { src: img, alt: '' }), h('span', {}, nombre), extra && h('small', {}, extra)),
+    h('button', { className: 'estrella', 'aria-pressed': String(biblioteca.fav.includes(clave)), 'aria-label': `Favorito: ${nombre}`, onclick: () => favorito(clave) }, biblioteca.fav.includes(clave) ? '★' : '☆'));
+  const deTipo = (k) => carta('tipo:' + k, TIPOS[k].nombre, mini(k), () => anade(nuevo(k, 'b', 0, 0)));
+  const deCosa = (c) => carta('cosa:' + c.id, c.nombre, c.mini, () => ponCosa(c), c.tarea ? 'Claude está en ello…' : c.error ? 'No ha salido' : c.precio);
+  if (grupo === 'Favoritos') { const xs = biblioteca.fav.map((k) => { const [q, i] = [k.slice(0, 4), k.slice(5)], c = q === 'cosa' && biblioteca.cosas.find((x) => x.id === i); return q === 'tipo' ? TIPOS[i] && deTipo(i) : c && deCosa(c); }).filter(Boolean); l.replaceChildren(...(xs.length ? xs : [h('p', {}, 'Toca la estrella de un mueble y lo tendrás aquí a mano.')])); }
+  else if (grupo === 'Mis cosas') l.replaceChildren(...(biblioteca.cosas.length ? biblioteca.cosas.map((c) => { const e = deCosa(c), b = h('button', { className: 'quitar', 'aria-label': `Quitar ${c.nombre} de la lista`, onclick: () => { if (!b.dataset.seguro) { b.dataset.seguro = 1; b.textContent = '¿Quitar?'; return; } cambiaBiblio((d) => { d.cosas = d.cosas.filter((x) => x.id !== c.id); d.fav = d.fav.filter((x) => x !== 'cosa:' + c.id); }); } }, '✕'); e.append(b); return e; }) : [h('p', {}, 'Aquí se guarda lo que traigas de una tienda o subas: el sofá que has visto, una lámpara, un cuadro… Podrás ponerlo siempre que quieras.')]));
+  else l.replaceChildren(...Object.entries(TIPOS).filter(([, t]) => t.grupo === grupo).map(([k]) => deTipo(k)));
 }
 const estudio = { e: new THREE.Scene(), c: new THREE.PerspectiveCamera(28, 1.3, .01, 50) }; estudio.e.environment = escena.environment; { const l = new THREE.DirectionalLight('#fff', 1.6); l.position.set(2, 4, 3); estudio.e.add(l, new THREE.HemisphereLight('#fff', '#ccc', .8)); }
-function retrata(o) {                                 // miniatura de un objeto 3D
-  const L = 168, A = 128, t = new THREE.WebGLRenderTarget(L, A, { samples: 4 }), b = new THREE.Box3().setFromObject(o), s = b.getBoundingSphere(new THREE.Sphere());
-  estudio.e.add(o); estudio.c.position.copy(s.center).add(new THREE.Vector3(.6, .45, 1).normalize().multiplyScalar(s.radius / Math.sin(.235))); estudio.c.lookAt(s.center);
+function retrata(o, L = 168, A = 128, de = [.6, .45, 1], tipo = 'image/webp') {   // imagen de un objeto 3D
+  estudio.c.aspect = L / A; estudio.c.updateProjectionMatrix(); const t = new THREE.WebGLRenderTarget(L, A, { samples: 4 }), b = new THREE.Box3().setFromObject(o), s = b.getBoundingSphere(new THREE.Sphere());
+  estudio.e.add(o); estudio.c.position.copy(s.center).add(new THREE.Vector3(...de).normalize().multiplyScalar(s.radius / Math.sin(.235))); estudio.c.lookAt(s.center);
   const px = new Uint8Array(L * A * 4), alfa = render.getClearAlpha(); render.setClearAlpha(0); render.setRenderTarget(t); render.clear(); render.render(estudio.e, estudio.c); render.readRenderTargetPixels(t, 0, 0, L, A, px); render.setRenderTarget(null); render.setClearAlpha(alfa); estudio.e.remove(o); t.dispose();
   const c = document.createElement('canvas'); c.width = L; c.height = A; const x = c.getContext('2d'), im = x.createImageData(L, A); for (let y = 0; y < A; y++) im.data.set(px.subarray((A - 1 - y) * L * 4, (A - y) * L * 4), y * L * 4);
   for (let i = 0; i < im.data.length; i += 4) { const q = im.data[i + 3] / 255; for (let j = 0; j < 3; j++) { const v = im.data[i + j] / 255 / (q || 1); im.data[i + j] = 255 * (v <= .0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - .055); } }
-  x.putImageData(im, 0, 0); return c.toDataURL('image/webp', .85);
+  if (tipo === 'canvas') { const f = document.createElement('canvas'); f.width = L; f.height = A; const y = f.getContext('2d'); x.putImageData(im, 0, 0); y.fillStyle = '#fff'; y.fillRect(0, 0, L, A); y.drawImage(c, 0, 0); return f; }
+  x.putImageData(im, 0, 0); return c.toDataURL(tipo, .85);
 }
 const mini = (k) => (minis[k] ||= retrata(construir(nuevo(k, 'b', 0, 0))));
-async function guardaBiblio() { try { await alm.escribe('biblioteca', biblioteca, { forzar: true }); } catch (e) { aviso(e.message || 'No se ha podido guardar la lista.'); } }
+// ---------- lo mío: cosas, favoritos, patrones y colores ----------
+// Cada cambio se aplica aquí al momento y luego sobre lo último guardado, para no pisar lo de otro dispositivo.
+let colaB = Promise.resolve();
+function cambiaBiblio(f) {
+  f(biblioteca); catalogo();
+  return (colaB = colaB.then(async () => {
+    for (let i = 0; ; i++) try { const d = enteraB(await alm.lee('biblioteca')); f(d); await alm.escribe('biblioteca', d); biblioteca = d; return true; }
+    catch (e) { if (!(e instanceof Conflicto) || i > 3) { aviso(e.message || 'No se ha podido guardar en tu lista.'); return false; } }
+  }));
+}
+const nuevoId = () => nuevo('silla', 'b', 0, 0).id;
+function favorito(k) { const si = !biblioteca.fav.includes(k); cambiaBiblio((b) => { b.fav = b.fav.filter((x) => x !== k); if (si) b.fav.unshift(k); }); }
+const meteCosa = (c) => cambiaBiblio((b) => { if (!b.cosas.some((x) => x.id === c.id)) b.cosas.unshift(structuredClone(c)); });
+function guardaMio(it) {                              // tal como está ahora: medidas, colores y telas
+  const g = mallas.get(it.id).g.clone(true); g.position.set(0, 0, 0); g.rotation.set(0, 0, 0);
+  const { w, d, h: a, tipo, modo, archivo, ext, c1, c2, partes, tinte } = it, de = biblioteca.cosas.find((x) => x.id === it.cosa), c = structuredClone({ id: nuevoId(), nombre: nombreDe(it), modo: tipo === 'propio' ? modo : 'mueble', tipo, archivo, ext, m: [w, d, a], c1, c2, partes, tinte, url: de?.url, precio: de?.precio, fotos: de?.fotos, mini: retrata(g) });
+  if (de?.tarea) return aviso('Espera a que Claude lo termine.'); meteCosa(c); it.cosa = c.id; registra(); ficha(); aviso('Guardado en Mis cosas, con estas medidas y colores.');
+}
 function ponCosa(c) {
-  const [w, d, a] = c.m;
-  if (c.modo === 'mueble') anade(nuevo(c.tipo, 'b', 0, 0, 0, { m: [w, d, a], c1: c.c1, nombre: c.nombre }));
-  else anade({ id: nuevo('silla', 'b', 0, 0).id, tipo: 'propio', modo: c.modo, archivo: c.archivo, ext: c.ext, nombre: c.nombre, planta: 'b', x: 0, y: c.modo === 'cuadro' ? 1.2 : 0, z: 0, rot: 0, w, d, h: a, c1: c.c1 });
+  const [w, d, a] = c.m, copia = (o) => JSON.parse(JSON.stringify(o));
+  if (c.modo === 'mueble') anade(nuevo(c.tipo, 'b', 0, 0, 0, copia({ m: [w, d, a], c1: c.c1, c2: c.c2, nombre: c.nombre, cosa: c.id })));
+  else anade(copia({ id: nuevoId(), tipo: 'propio', modo: c.modo, archivo: c.archivo, ext: c.ext, nombre: c.nombre, planta: 'b', x: 0, y: c.modo === 'cuadro' ? 1.2 : 0, z: 0, rot: 0, w, d, h: a, c1: c.c1, partes: c.partes, tinte: c.tinte, cosa: c.id, espera: c.tarea || c.error ? 'todo' : undefined }));
 }
 
-// ---------- subir foto o modelo ----------
-$('#subir').onclick = () => $('#fichero').click();
-$('#fichero').onchange = (e) => { const a = e.target.files[0]; e.target.value = ''; if (a) recibe(a); };
-addEventListener('dragover', (e) => e.preventDefault()); addEventListener('drop', (e) => { e.preventDefault(); const a = e.dataTransfer?.files[0]; if (a) recibe(a); });
-async function recibe(a) {
-  const ext = extension(a.name), nombre = a.name.replace(/\.[^.]+$/, '').slice(0, 40);
-  if (a.size > 60e6) return aviso('Ese archivo pesa más de 60 MB. Prueba con uno más ligero.');
-  try { if (EXT_MODELO.includes(ext)) await subeModelo(a, ext, nombre); else if (a.type.startsWith('image/')) await subeFoto(a, nombre); else aviso('No conozco ese formato. Valen fotos y modelos GLB, GLTF, OBJ, FBX o STL.'); }
-  catch (e) { console.error(e); aviso(EXT_MODELO.includes(ext) ? 'No puedo abrir ese modelo. Si es un GLTF con ficheros sueltos, expórtalo como GLB.' : e.message); }
+// ---------- muebles que construye Claude ----------
+const marcha = {}; let tVig = 0;                       // cómo va cada encargo
+async function encarga(c, pedido) {                   // manda el pedido y apunta que está en marcha
+  try { const t = await alm.pideMueble(pedido); await cambiaBiblio((b) => { const x = b.cosas.find((y) => y.id === c.id); if (x) { x.tarea = t; x.pedido = pedido; delete x.error; } }); ficha(); vigila(); return true; }
+  catch (e) { aviso(e.message || 'No he podido pedírselo a Claude.'); return false; }
 }
-const campoN = (t, v) => { const i = h('input', { type: 'number', min: 1, max: 1200, value: Math.round(v * 100) }); return [h('label', {}, t, i), i]; };
+function resuelve() {                                 // los que esperaban a Claude y ya tienen su modelo
+  let n = 0; for (const it of estado.items) {
+    if (!it.espera) continue; const c = biblioteca.cosas.find((x) => x.id === it.cosa); if (!c || c.tarea || c.error || c.modo !== 'modelo') continue;
+    if (it.espera === 'todo') [it.w, it.d, it.h] = c.m; it.modo = 'modelo'; it.archivo = c.archivo; it.ext = c.ext; delete it.espera; n++;
+  } return n;
+}
+function refresca() { if (resuelve()) { foto = JSON.stringify(estado); aplica(); guarda(); } else ficha(); }
+function vigila() { clearTimeout(tVig); if (biblioteca.cosas.some((c) => c.tarea)) tVig = setTimeout(mira3D, 3000); }
+async function mira3D() {
+  try {
+    for (const c of biblioteca.cosas.filter((x) => x.tarea)) {
+      const t = c.tarea, r = await alm.mueble(t);
+      if (r.estado === 'cola' || r.estado === 'trabajando') { if (marcha[t] !== r.estado) { marcha[t] = r.estado; const it = item(sel?.id); if (it?.cosa === c.id) ficha(); } continue; }
+      let n = { error: r.error || 'No ha salido.' };
+      if (r.estado === 'hecho') try {
+        const m = await leeModelo(await alm.archivo(r.archivo), 'piezas'), s = c.pedido?.medidas || [], total = r.medidas.map((v, i) => s[i] || v);
+        n = { modo: 'modelo', ext: 'piezas', archivo: r.archivo, mini: retrata(m.objeto), m: c.pedido?.cambio ? c.m : total, anterior: c.pedido?.cambio ? c.archivo : undefined, error: undefined };
+      } catch (e) { console.error(e); n = { error: 'El modelo ha llegado mal. Vuelve a intentarlo.' }; }
+      while (gesto) await new Promise((ok) => setTimeout(ok, 300));
+      await cambiaBiblio((b) => { const x = b.cosas.find((y) => y.id === c.id); if (x && x.tarea === t) { Object.assign(x, n); delete x.tarea; } });
+      refresca(); aviso(n.error ? `«${c.nombre}»: ${n.error}` : `Claude ha terminado «${c.nombre}».`);
+    }
+  } catch (e) { if (e instanceof SinSesion) return; }
+  vigila();
+}
+const paraClaude = async (c) => { const k = Math.min(1, 1100 / Math.max(c.width, c.height)), f = document.createElement('canvas'); f.width = Math.max(1, Math.round(c.width * k)); f.height = Math.max(1, Math.round(c.height * k)); const x = f.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, f.width, f.height); x.drawImage(c, 0, 0, f.width, f.height); return alm.subeArchivo(await aBlob(f, 'image/jpeg', .88)); };
+async function retoca(c, it, cambio) {                // Claude ve las fotos, su modelo anterior y cómo ha quedado
+  const m = await leeModelo(await alm.archivo(it.archivo), 'piezas'), vistas = await Promise.all([[.6, .4, 1], [-.9, .5, -.7]].map((d) => paraClaude(retrata(m.objeto, 720, 540, d, 'canvas'))));
+  const antes = it.archivo, pedido = { nombre: c.nombre, medidas: [it.w, it.d, it.h], fotos: [...(c.fotos || []).slice(0, 3), ...vistas], anterior: antes, cambio };
+  if (!await encarga(c, pedido)) throw new Error('No he podido pedírselo a Claude.');
+  for (const x of estado.items) if (x.cosa === c.id && x.archivo === antes) x.espera = 'forma'; registra(); ficha(); aviso('Claude está con el cambio. Te aviso cuando acabe.');
+}
+function vuelve(c, it) { const de = c.archivo, a = c.anterior; cambiaBiblio((b) => { const x = b.cosas.find((y) => y.id === c.id); if (x && x.archivo === de) { x.archivo = a; x.anterior = de; } }); for (const x of estado.items) if (x.cosa === it.cosa && x.archivo === de) { x.archivo = a; delete x.espera; } aplica(); registra(); }
+
+// ---------- traer algo: enlace, foto o modelo ----------
+let destino = null;                                   // qué se está trayendo: { que, alTener }
+$('#subir').onclick = () => traer('mueble');
+$('#fichero').onchange = (e) => { const a = [...e.target.files]; e.target.value = ''; if (a.length) recibe(a, destino); };
+addEventListener('dragover', (e) => e.preventDefault()); addEventListener('drop', (e) => { e.preventDefault(); const a = [...e.dataTransfer?.files || []]; if (a.length) recibe(a, dlg.open ? destino : null); });
+addEventListener('paste', (e) => {
+  const a = [...e.clipboardData?.files || []]; if (a.length) { e.preventDefault(); return recibe(a, dlg.open ? destino : null); }
+  const t = e.clipboardData?.getData('text').trim(); if (!dlg.open && !e.target.matches?.('input,textarea') && /^https?:\/\/\S+$/.test(t) && ajustes.enlaces) traer('mueble', null, t);
+});
+function traer(que, alTener, enlace) {
+  destino = { que, alTener }; const mio = destino, u = h('input', { type: 'url', placeholder: 'https://…', value: enlace || '', 'aria-label': 'Enlace del producto' }), mal = h('p', { className: 'fallo', role: 'alert' });
+  const b = h('button', { className: 'primario', onclick: async () => {
+    let url = u.value.trim(); if (!url) return u.focus(); if (!/^https?:/i.test(url)) url = 'https://' + url; mal.textContent = ''; b.disabled = true; b.textContent = 'Leyendo la página…';
+    try { await porEnlace(url, mio); } catch (e) { mal.textContent = e.message || 'No he podido leer ese enlace.'; b.disabled = false; b.textContent = 'Traer'; }
+  } }, 'Traer'); u.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !b.disabled) b.click(); });
+  const m = que === 'mueble', fich = $('#fichero'); fich.accept = m ? 'image/*,.glb,.gltf,.obj,.fbx,.stl' : 'image/*'; fich.multiple = m;
+  dialogo(m ? 'Añadir un mueble tuyo' : 'Añadir un patrón o una baldosa', null, [['Cancelar']], h('div', {},
+    ajustes.enlaces && [h('label', { className: 'campo' }, m ? 'Enlace del producto en la tienda' : 'Enlace de la baldosa, el papel o la tela', h('div', { className: 'junto' }, u, b)), mal, h('p', { className: 'o' }, 'o')],
+    h('button', { className: 'ancho', onclick: () => fich.click() }, m ? 'Elegir fotos o un modelo 3D' : 'Elegir una foto'),
+    h('p', { className: 'sep' }, m ? (ajustes.claude ? 'Con un enlace o con fotos, Claude construye el mueble en 3D. Si tienes varias fotos (de frente, de lado), elígelas juntas. También valen modelos GLB, OBJ, FBX o STL.' : 'Valen fotos y modelos GLB, OBJ, FBX o STL.') : 'Vale la foto de una baldosa, un papel pintado, una tela o una madera, aunque esté algo torcida.')));
+  if (enlace) b.click();
+}
+async function porEnlace(url, dest) {
+  const d = await alm.enlace(url), nombre = d.titulo.slice(0, 40).trim() || 'Mueble', sigue = () => { if (!dlg.open || destino !== dest) throw new Error('Cancelado.'); };
+  if (d.modelo && dest.que === 'mueble') try { const b = await alm.traer(d.modelo); sigue(); return await subeModelo(b, 'glb', nombre, d); } catch (e) { console.warn(e); }   // la tienda tiene su propio modelo 3D
+  const fs = (await Promise.allSettled(d.fotos.slice(0, 5).map(async (f) => leeFoto(await alm.traer(f))))).filter((x) => x.status === 'fulfilled').map((x) => x.value); sigue();
+  if (!fs.length) throw new Error('No he podido bajar las fotos. Guarda una y súbela.');
+  if (dest.que === 'acabado') nuevoAcabado(fs, nombre, d, dest.alTener); else await subeFoto(fs, nombre, d);
+}
+async function recibe(as, dest) {
+  const a = as[0], ext = extension(a.name), nombre = a.name.replace(/\.[^.]+$/, '').slice(0, 40), mod = as.find((x) => EXT_MODELO.includes(extension(x.name)));
+  if (as.some((x) => x.size > 60e6)) return aviso('Ese archivo pesa más de 60 MB. Prueba con uno más ligero.');
+  try {
+    if (mod && dest?.que !== 'acabado') return await subeModelo(mod, extension(mod.name), mod.name.replace(/\.[^.]+$/, '').slice(0, 40));
+    const fs = await Promise.all(as.filter((x) => x.type.startsWith('image/')).slice(0, 5).map(leeFoto)); if (!fs.length) return aviso('No conozco ese formato. Valen fotos y modelos GLB, GLTF, OBJ, FBX o STL.');
+    if (dest?.que === 'acabado') nuevoAcabado(fs, nombre, {}, dest.alTener); else await subeFoto(fs, nombre);
+  } catch (e) { console.error(e); aviso(mod ? 'No puedo abrir ese modelo. Si es un GLTF con ficheros sueltos, expórtalo como GLB.' : e.message); }
+}
+const campoN = (t, v, o = {}) => { const i = h('input', { type: 'number', min: 1, max: 1200, step: 'any', value: v ? Math.round(v * 1000) / 10 : '', ...o }); return [h('label', {}, t, i), i]; };
 const metros = (i, def) => { const v = i.value / 100; return v > 0 && v <= 12 ? v : def; };
 async function termina(c, blob, boton) {
-  boton.disabled = true; boton.textContent = 'Subiendo…';
-  try { if (blob) c.archivo = await alm.subeArchivo(blob); biblioteca.cosas.unshift(c); await guardaBiblio(); grupo = 'Mis cosas'; catalogo(); dlg.close(); ponCosa(c); }
-  catch (e) { aviso(e.message || 'No se ha podido subir.'); boton.disabled = false; boton.textContent = 'Añadir a la casa'; }
+  boton.disabled = true; boton.textContent = 'Subiendo…'; c.id = nuevoId();
+  try { if (blob) c.archivo = await alm.subeArchivo(blob); if (!await meteCosa(c)) throw new Error('No se ha podido guardar.'); grupo = 'Mis cosas'; catalogo(); dlg.close(); ponCosa(c); }
+  catch (e) { cambiaBiblio((b) => { b.cosas = b.cosas.filter((x) => x.id !== c.id); }); aviso(e.message || 'No se ha podido subir.'); boton.disabled = false; boton.textContent = 'Añadir a la casa'; }
 }
-async function subeModelo(a, ext, nombre) {
-  aviso('Abriendo el modelo…'); const m = await leeModelo(a, ext), im = retrata(m.objeto);
+async function subeModelo(a, ext, nombre, d = {}) {
+  aviso('Abriendo el modelo…'); const m = await leeModelo(a, ext), im = retrata(m.objeto), q0 = d.medidas?.[0] ? d.medidas[0] / m.medidas[0] : 1; if (Math.abs(q0 - 1) > .03) m.medidas = m.medidas.map((v) => v * q0);
   const n = h('input', { type: 'text', value: nombre, maxLength: 40 }), cs = [['Ancho', 0], ['Fondo', 1], ['Alto', 2]].map(([t, i]) => campoN(t, m.medidas[i]));
   cs.forEach(([, i], k) => i.addEventListener('change', () => { const q = metros(i, m.medidas[k]) / m.medidas[k]; cs.forEach(([, j], l) => { j.value = Math.max(1, Math.round(m.medidas[l] * q * 100)); }); }));
-  const b = h('button', { className: 'primario', onclick: () => termina({ nombre: n.value.trim() || nombre, modo: 'modelo', ext, mini: im, m: cs.map(([, i], k) => metros(i, m.medidas[k])) }, a, b) }, 'Añadir a la casa');
-  dialogo('Nuevo modelo 3D', 'Comprueba las medidas: si cambias una, las demás la siguen.', null, h('div', {}, h('div', { className: 'previa' }, h('img', { src: im, alt: '' })), h('label', { className: 'campo' }, 'Nombre', n), h('div', { className: 'medidas campo' }, cs.map(([l]) => l)), h('div', { className: 'pie' }, h('button', { onclick: () => dlg.close() }, 'Cancelar'), b)));
+  const b = h('button', { className: 'primario', onclick: () => termina({ nombre: n.value.trim() || nombre, modo: 'modelo', ext, mini: im, url: d.url, precio: d.precio, m: cs.map(([, i], k) => metros(i, m.medidas[k])) }, a, b) }, 'Añadir a la casa');
+  dialogo('Nuevo modelo 3D', (d.url ? 'La tienda tiene el modelo 3D de este mueble. ' : '') + 'Comprueba las medidas: si cambias una, las demás la siguen.', null, h('div', {}, h('div', { className: 'previa' }, h('img', { src: im, alt: '' })), h('label', { className: 'campo' }, 'Nombre', n), h('div', { className: 'medidas campo' }, cs.map(([l]) => l)), h('div', { className: 'pie' }, h('button', { onclick: () => dlg.close() }, 'Cancelar'), b)));
 }
-async function subeFoto(a, nombre) {
-  const org = await leeFoto(a); let modo = 'mueble', tipo = 'sofa3', r;
+const PISTAS = [[/chaise|rinconera|esquinero/, 'chaise'], [/sof[aá].*\b(2|dos)\b/, 'sofa2'], [/sof[aá]/, 'sofa3'], [/butaca|sill[oó]n/, 'butaca'], [/puf/, 'puf'], [/taburete/, 'taburete'], [/silla.*(oficina|escritorio)/, 'oficina'], [/silla/, 'silla'], [/mesilla|mesita de noche/, 'mesilla'], [/centro.*redond|redond.*centro/, 'centro'], [/(mesa|mesita).*(centro|auxiliar|caf[eé])/, 'centroR'], [/mueble.*(tv|tele)/, 'mueblTV'], [/mesa.*redond/, 'mesaR'], [/escritorio/, 'escritorio'], [/mesa/, 'mesa'], [/estanter|librer/, 'estanteria'], [/aparador|buffet/, 'aparador'], [/c[oó]moda|cajonera/, 'comoda'], [/armario/, 'armario'], [/cama/, 'cama'], [/alfombra/, 'alfombra'], [/l[aá]mpara.*(pie|suelo)/, 'lampara'], [/l[aá]mpara/, 'colgante'], [/espejo/, 'espejo'], [/cuadro|l[aá]mina/, 'cuadro'], [/planta/, 'planta'], [/cortina/, 'cortina']];
+async function subeFoto(orgs, nombre, d = {}) {
+  const pista = PISTAS.find(([q]) => q.test(nombre.toLowerCase()))?.[1]; let org = orgs[0], modo = ajustes.claude ? 'claude' : 'mueble', tipo = pista || 'sofa3', r;
   const n = h('input', { type: 'text', value: nombre, maxLength: 40 }), previa = h('div', { className: 'previa' }), tol = h('input', { type: 'range', min: 0, max: 60, value: 14 });
-  const MODOS = [['mueble', 'Mueble 3D', 'Con volumen y el color de tu foto'], ['recorte', 'Foto recortada', 'De pie, como una silueta'], ['caja', 'Caja con la foto', 'Armarios, neveras, estanterías'], ['cuadro', 'En la pared', 'Cuadros, láminas, espejos'], ['alfombra', 'En el suelo', 'Alfombras']];
+  const MODOS = [...(ajustes.claude ? [['claude', 'Modelo 3D de Claude', 'Lo construye mirando las fotos']] : []), ['mueble', 'Mueble parecido', 'Del catálogo, con el color de tu foto'], ['recorte', 'Foto recortada', 'De pie, como una silueta'], ['caja', 'Caja con la foto', 'Armarios, neveras, estanterías'], ['cuadro', 'En la pared', 'Cuadros, láminas, espejos'], ['alfombra', 'En el suelo', 'Alfombras']];
   const tipos = h('select', { onchange: () => { tipo = tipos.value; med(); } }, Object.entries(TIPOS).filter(([, t]) => t.grupo !== 'Garaje').map(([k, t]) => h('option', { value: k, selected: k === tipo }, t.nombre)));
-  const col = h('input', { type: 'color', 'aria-label': 'Color del mueble' }), cs = [['Ancho', 2], ['Fondo', .9], ['Alto', .8]].map(([t, v]) => campoN(t, v)), zona = h('div', { className: 'modos' });
-  const filaTipo = h('label', { className: 'campo' }, 'Qué es', tipos), filaCol = h('label', { className: 'campo' }, 'Color sacado de la foto (puedes corregirlo)', col), filaTol = h('label', { className: 'campo' }, 'Quitar el fondo', tol);
+  const col = h('input', { type: 'color', 'aria-label': 'Color del mueble' }), cs = [['Ancho', 2], ['Fondo', .9], ['Alto', .8]].map(([t, v]) => campoN(t, v)), zona = h('div', { className: 'modos' }), nota = h('textarea', { rows: 2, maxLength: 600, placeholder: 'Opcional: es el de terciopelo verde, sin cojines sueltos…' });
+  const filaTipo = h('label', { className: 'campo' }, 'Qué es', tipos), filaCol = h('label', { className: 'campo' }, 'Color sacado de la foto (puedes corregirlo)', col), filaTol = h('label', { className: 'campo' }, 'Quitar el fondo', tol), filaNota = h('label', { className: 'campo' }, 'Algo que Claude deba saber', nota), pistaMed = h('p', { className: 'sep' });
+  const tira = h('div', { className: 'tira', hidden: orgs.length < 2 }), pintaTira = () => tira.replaceChildren(...orgs.map((o, i) => h('button', { type: 'button', 'aria-label': `Foto ${i + 1}`, 'aria-pressed': String(o === org), onclick: () => { org = o; pintaTira(); recalcula(); } }, h('img', { src: miniatura(o), alt: '' }))));
   const recalcula = () => { r = recorta(org, +tol.value) || recorta(org, 0); previa.replaceChildren(r.canvas); col.value = r.color; proporcion(); };
-  const asp = () => r.canvas.width / r.canvas.height;
-  function proporcion() { const w = cs[0][1], v = cs[2][1], d = cs[1][1]; if (modo === 'alfombra') d.value = Math.max(1, Math.round(w.value / asp())); else if (modo !== 'mueble') v.value = Math.max(1, Math.round(w.value / asp())); }
-  function med() { const m = modo === 'mueble' ? TIPOS[tipo].m : { recorte: [2, .02, 1], caja: [1, .5, 1], cuadro: [.8, .03, 1], alfombra: [2.4, 1.7, .01] }[modo]; cs.forEach(([, i], k) => { i.value = Math.max(1, Math.round(m[k] * 100)); }); proporcion(); }
+  const asp = () => r.canvas.width / r.canvas.height, sabe = (k) => !!d.medidas?.[k];
+  function proporcion() { if (modo === 'claude') return; const w = cs[0][1], v = cs[2][1], f = cs[1][1]; if (modo === 'alfombra') { if (!sabe(1)) f.value = Math.max(1, Math.round(w.value / asp())); } else if (modo !== 'mueble' && !sabe(2)) v.value = Math.max(1, Math.round(w.value / asp())); }
+  function med() { const m = modo === 'claude' ? [] : modo === 'mueble' ? TIPOS[tipo].m : { recorte: [2, .02, 1], caja: [1, .5, 1], cuadro: [.8, .03, 1], alfombra: [2.4, 1.7, .01] }[modo]; cs.forEach(([, i], k) => { const v = d.medidas?.[k] || m[k]; i.value = v ? Math.max(1, Math.round(v * 100)) : ''; }); proporcion(); }
   function modos() {
-    zona.replaceChildren(...MODOS.map(([k, t, s]) => h('button', { 'aria-pressed': String(k === modo), onclick: () => { modo = k; if (k === 'cuadro' || k === 'alfombra' || k === 'caja') tol.value = k === 'caja' ? 14 : 0; else if (tol.value === '0') tol.value = 14; modos(); recalcula(); med(); } }, t, h('small', {}, s))));
-    filaTipo.hidden = modo !== 'mueble'; filaCol.hidden = modo !== 'mueble' && modo !== 'caja'; cs[1][0].hidden = modo === 'recorte' || modo === 'cuadro'; cs[2][0].hidden = modo === 'alfombra';
+    zona.replaceChildren(...MODOS.map(([k, t, s]) => h('button', { type: 'button', 'aria-pressed': String(k === modo), onclick: () => { modo = k; if (k === 'cuadro' || k === 'alfombra' || k === 'caja') tol.value = k === 'caja' ? 14 : 0; else if (tol.value === '0') tol.value = 14; modos(); recalcula(); med(); } }, t, h('small', {}, s))));
+    filaTipo.hidden = modo !== 'mueble'; filaCol.hidden = modo !== 'mueble' && modo !== 'caja'; filaNota.hidden = modo !== 'claude'; cs[1][0].hidden = modo === 'recorte' || modo === 'cuadro'; cs[2][0].hidden = modo === 'alfombra'; b.textContent = modo === 'claude' ? 'Que lo construya Claude' : 'Añadir a la casa';
+    pistaMed.textContent = d.medidas?.some(Boolean) ? 'Medidas sacadas de la tienda, en cm. Compruébalas.' : modo === 'claude' ? 'En cm. Deja en blanco las que no sepas y Claude las calculará.' : 'En cm.';
+  }
+  async function conClaude() {
+    b.disabled = true; b.textContent = 'Subiendo las fotos…'; const m = cs.map(([, i]) => metros(i, null)), nom = n.value.trim() || nombre, id = nuevoId();
+    try {
+      const primero = [org, ...orgs.filter((o) => o !== org)], fotos = await Promise.all(primero.map(paraClaude)), recorte = await alm.subeArchivo(await aBlob(r.canvas));
+      const pedido = { nombre: nom, medidas: m, fotos, texto: [nota.value.trim() && 'Quien lo pide dice: ' + nota.value.trim(), d.texto].filter(Boolean).join('\n') }, w = m[0] || (m[2] ? m[2] * asp() : TIPOS[pista]?.m[0] || 1), tarea = await alm.pideMueble(pedido);
+      const c = { id, nombre: nom, modo: 'recorte', archivo: recorte, mini: miniatura(r.canvas), m: [w, .02, m[2] || w / asp()].map((v) => +Math.min(12, v).toFixed(3)), url: d.url, precio: d.precio, fotos, pedido, tarea };
+      if (!await meteCosa(c)) throw new Error('No se ha podido guardar.'); grupo = 'Mis cosas'; catalogo(); dlg.close(); ponCosa(c); vigila(); aviso('Claude ya está con él. Mientras tanto verás la foto en su sitio.');
+    } catch (e) { aviso(e.message || 'No he podido pedírselo a Claude.'); b.disabled = false; modos(); }
   }
   cs[0][1].addEventListener('input', proporcion); cs[2][1].addEventListener('input', () => { if (modo === 'recorte' || modo === 'cuadro') cs[0][1].value = Math.max(1, Math.round(cs[2][1].value * asp())); }); tol.addEventListener('input', recalcula);
-  modos(); recalcula(); med();
-  const b = h('button', { className: 'primario', onclick: async () => { const c = { nombre: n.value.trim() || nombre, modo, mini: miniatura(r.canvas), c1: col.value, m: cs.map(([, i], k) => metros(i, [1, .5, 1][k])) }; if (modo === 'cuadro') c.m[1] = .03; if (modo === 'recorte') c.m[1] = .02; if (modo === 'alfombra') c.m[2] = .015; if (modo === 'mueble') c.tipo = tipo; b.disabled = true; termina(c, modo === 'mueble' ? null : await aBlob(r.canvas), b); } }, 'Añadir a la casa');
-  dialogo('Nueva foto', null, null, h('div', {}, previa, filaTol, h('label', { className: 'campo' }, 'Cómo ponerlo'), zona, filaTipo, h('label', { className: 'campo' }, 'Nombre', n), h('div', { className: 'medidas campo' }, cs.map(([l]) => l)), filaCol, h('div', { className: 'pie' }, h('button', { onclick: () => dlg.close() }, 'Cancelar'), b)));
+  const b = h('button', { className: 'primario', onclick: async () => { if (modo === 'claude') return conClaude(); const c = { nombre: n.value.trim() || nombre, modo, mini: miniatura(r.canvas), c1: col.value, url: d.url, precio: d.precio, m: cs.map(([, i], k) => metros(i, [1, .5, 1][k])) }; if (modo === 'cuadro') c.m[1] = .03; if (modo === 'recorte') c.m[1] = .02; if (modo === 'alfombra') c.m[2] = .015; if (modo === 'mueble') c.tipo = tipo; b.disabled = true; termina(c, modo === 'mueble' ? null : await aBlob(r.canvas), b); } }, 'Añadir a la casa');
+  modos(); recalcula(); med(); pintaTira();
+  dialogo(d.url ? 'De la tienda' : 'Nueva foto', null, null, h('div', {}, previa, tira, filaTol, h('label', { className: 'campo' }, 'Cómo ponerlo'), zona, filaTipo, h('label', { className: 'campo' }, 'Nombre', n), h('div', { className: 'medidas campo' }, cs.map(([l]) => l)), pistaMed, filaCol, filaNota, h('div', { className: 'pie' }, h('button', { onclick: () => dlg.close() }, 'Cancelar'), b)));
 }
+
+// ---------- patrones y baldosas propios ----------
+let nPrevia = 0;
+function nuevoAcabado(fs, nombre, d, alTener) {
+  let img, clave, prop = true, esq, a = { t: 'mia', c: '#ffffff', p: { w: d.medidas?.[0] ? d.medidas[0] * 100 : 20, h: 20, jm: 2, jc: '#b9b6b0', col: 'recta', giro: 0 } }, que = 'baldosa';
+  const tela = h('div'), zonaE = h('div'), n = h('input', { type: 'text', value: nombre, maxLength: 40 }), jc = h('input', { type: 'color', value: a.p.jc, oninput: () => { a.p.jc = jc.value; ve(); } }), N = (k, t) => { const i = h('input', { type: 'number', min: 0, max: 400, step: 'any', oninput: () => { const v = +i.value; if (!(v > 0 || (k === 'jm' && i.value !== ''))) return; a.p[k] = Math.min(400, v); if (k === 'h') prop = false; if (k === 'w' && prop) alto(); ve(); } }); return [h('label', {}, t, i), i]; };
+  const W = N('w', 'Ancho (cm)'), H = N('h', 'Alto (cm)'), J = N('jm', 'Junta (mm)'), col = h('select', { onchange: () => { a.p.col = col.value; ve(); } }, Object.entries(COLOCACION).map(([k, t]) => h('option', { value: k }, t)));
+  const alto = () => { a.p.h = +(a.p.w * img.height / img.width).toFixed(1); H[1].value = a.p.h; }, filaJ = h('label', { className: 'campo' }, 'Color de las juntas', jc), zona = h('div', { className: 'modos campo' });
+  function ve() { a.p.img = clave; const m = Math.max(1, Math.min(6, Math.max(a.p.w, a.p.h) / 100 * 3.2)), c = muestra(a, null, 480, 360, m); c.className = 'tela'; tela.replaceChildren(c); filaJ.hidden = !(a.p.jm > 0); }
+  function toma() { img = esq.saca(); imagenes.delete(clave); clave = 'previa:' + ++nPrevia; imagenes.set(clave, img); if (prop) alto(); ve(); }
+  const usa = (f) => { esq = esquinas(f, toma); zonaE.replaceChildren(esq.el); toma(); };
+  const modos = () => zona.replaceChildren(...[['baldosa', 'Una pieza', 'Una baldosa, un azulejo, una lama'], ['patron', 'Un patrón que se repite', 'Papel pintado, tela, mural']].map(([k, t, s]) => h('button', { type: 'button', 'aria-pressed': String(k === que), onclick: () => { que = k; a.p.jm = k === 'patron' ? 0 : 2; a.p.w = k === 'patron' ? 60 : 20; W[1].value = a.p.w; J[1].value = a.p.jm; prop = true; alto(); modos(); ve(); } }, t, h('small', {}, s))));
+  const b = h('button', { className: 'primario', onclick: async () => {
+    b.disabled = true; b.textContent = 'Guardando…';
+    try { const id = await alm.subeArchivo(await aBlob(img, 'image/webp', .92)); imagenes.set(id, img); const p = { ...a.p, img: id }, mini = muestra(a, null, 96, 96, Math.max(a.p.w, a.p.h) / 100 * 2).toDataURL('image/webp', .8), m = { id: nuevoId(), nombre: n.value.trim() || nombre, mini, p, url: d.url }; if (!await cambiaBiblio((l) => { if (!l.acabados.some((x) => x.id === m.id)) l.acabados.unshift(structuredClone(m)); })) throw new Error('No se ha podido guardar.'); imagenes.delete(clave); dlg.close(); if (alTener) alTener(m); else ficha(); aviso('Guardado en tus patrones.'); }
+    catch (e) { aviso(e.message || 'No se ha podido subir.'); b.disabled = false; b.textContent = 'Guardar y usar'; }
+  } }, 'Guardar y usar');
+  W[1].value = a.p.w; J[1].value = a.p.jm; usa(fs[0]); modos();
+  dialogo('Nuevo patrón o baldosa', 'Arrastra las esquinas hasta que encuadren una sola pieza (o el trozo que se repite).', null, h('div', {}, h('div', { className: 'dos' }, zonaE, tela), fs.length > 1 && h('div', { className: 'tira' }, fs.map((f, i) => h('button', { type: 'button', 'aria-label': `Foto ${i + 1}`, onclick: () => { prop = true; usa(f); } }, h('img', { src: miniatura(f), alt: '' })))), zona,
+    h('div', { className: 'medidas campo' }, W[0], H[0], J[0]), h('label', { className: 'campo' }, 'Colocación', col), filaJ, h('label', { className: 'campo' }, 'Nombre', n), h('div', { className: 'pie' }, h('button', { onclick: () => dlg.close() }, 'Cancelar'), b)));
+}
+conImagenes(async (id) => leeFoto(await alm.archivo(id)), (id) => { if (!id) return aviso('No he podido cargar uno de tus patrones.'); casa.pintar(estado); capaMuebles.children.forEach(viste); pinta(); });
 
 // ---------- vistas y paseo ----------
 const mira = { a: 0, b: 0, pl: 'b' }; let orbGuardada = null;
@@ -496,7 +666,7 @@ function anda(dt) {
   const fin = () => { palo.x = palo.y = 0; i.style.transform = ''; }; m.addEventListener('pointerdown', (e) => { m.setPointerCapture(e.pointerId); mv(e); }); m.addEventListener('pointermove', (e) => { if (m.hasPointerCapture(e.pointerId)) mv(e); }); m.addEventListener('pointerup', fin); m.addEventListener('pointercancel', fin); }
 
 addEventListener('keydown', (e) => {
-  if (dlg.open || e.target.matches('input,select')) return; const k = e.key.toLowerCase();
+  if (dlg.open || e.target.matches('input,select,textarea')) return; const k = e.key.toLowerCase();
   if ((e.ctrlKey || e.metaKey) && (k === 'z' || k === 'y')) { e.preventDefault(); if (k === 'y' || e.shiftKey) va(futuro, pasado); else va(pasado, futuro); return; }
   if ((e.ctrlKey || e.metaKey) && k === 'd' && sel?.que === 'mueble') { e.preventDefault(); return duplica(); }
   if (e.ctrlKey || e.metaKey) return;
@@ -532,12 +702,12 @@ let antes = 0;
 function bucle(t) { requestAnimationFrame(bucle); const dt = Math.min(.05, (t - antes) / 1000); antes = t; if (vista.andando) anda(dt); else orbita.update(); if (sucio) { sucio = false; render.render(escena, camara); pintaRotulos(); } }
 (async () => {
   try {
-    alm = await abrirAlmacen(); const [d, b, v] = await Promise.all([alm.lee('actual'), alm.lee('biblioteca'), alm.lee('vista')]);
-    if (b?.cosas) biblioteca = b; estado = d ? { ...vacio(), ...d.estado } : inicial();
+    alm = await abrirAlmacen(); const [d, b, v, a] = await Promise.all([alm.lee('actual'), alm.lee('biblioteca'), alm.lee('vista'), alm.ajustes().catch(() => ({}))]);
+    ajustes = a; biblioteca = enteraB(b); estado = d ? { ...vacio(), ...d.estado } : inicial(); const listos = resuelve();
     if (v) vista = { ver: v.ver, corte: v.corte, nombres: v.nombres, andando: false };
     foto = JSON.stringify(estado); aplica(); barra(); botones(); catalogo();
     if (v?.cam) { camara.position.fromArray(v.cam); orbita.target.fromArray(v.obj); orbita.update(); } else centra();
-    lista = true; ponGuardado(alm.soloMemoria ? 'Sin guardar en este navegador' : d ? 'Guardado' : '', alm.soloMemoria);
+    lista = true; if (listos) guarda(); vigila(); ponGuardado(alm.soloMemoria ? 'Sin guardar en este navegador' : d ? 'Guardado' : '', alm.soloMemoria);
   } catch (e) { console.error(e); dialogo('No he podido abrir la casa', e.message || 'Comprueba la conexión y vuelve a intentarlo.', [['Reintentar', () => location.reload(), 'primario']]); }
   requestAnimationFrame(bucle);
 })();

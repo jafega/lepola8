@@ -13,6 +13,7 @@ function remoto() {
     if (!r.ok && r.status !== 404) throw new Error((await r.json().catch(() => ({}))).error || 'No se ha podido guardar.');
     return r;
   }
+  const orden = (que, d) => pide(que, { method: 'POST', body: JSON.stringify(d), headers: { 'Content-Type': 'application/json' } });
   return {
     async lee(nombre) { const r = await pide('doc/' + nombre); if (r.status === 404) { revs[nombre] = 0; return null; } const d = await r.json(); revs[nombre] = d.rev; return d.datos; },
     // mira sin aceptar: si al final no se usa, la revisión no avanza y el conflicto se sigue detectando
@@ -26,6 +27,11 @@ function remoto() {
     async version(v) { return (await (await pide('doc/version-' + v)).json()).datos; },
     async guardaVersion(v) { v.id ||= id(); await this.escribe('version-' + v.id, v, { forzar: true }); return v.id; },
     async borraVersion(v) { await pide('doc/version-' + v, { method: 'DELETE' }); },
+    ajustes: async () => (await pide('ajustes')).json(),
+    // páginas de tiendas y muebles hechos por Claude: lo hace el servidor
+    enlace: async (url) => (await orden('enlace', { url })).json(), traer: async (url) => (await orden('traer', { url })).blob(),
+    pideMueble: async (d) => (await (await orden('muebles', d)).json()).id,
+    async mueble(t) { const r = await pide('muebles/' + t); return r.status === 404 ? { estado: 'error', error: 'Se ha perdido la petición.' } : r.json(); },
     async subeArchivo(blob) { return (await (await pide('archivos', { method: 'POST', body: blob, headers: { 'Content-Type': 'application/octet-stream' } })).json()).id; },
     async archivo(a) {
       const c = 'caches' in self ? await caches.open('lepola8-archivos').catch(() => null) : null, u = 'api/archivos/' + a;
@@ -41,7 +47,7 @@ function local() {
   const op = async (modo, f) => { const t = (await bd).transaction('k', modo), q = f(t.objectStore('k')); return new Promise((ok, mal) => { t.oncomplete = () => ok(q.result); t.onerror = () => mal(t.error); }); };
   const lee = async (n) => (await op('readonly', (s) => s.get(n))) ?? null;
   return {
-    lee, relee: async () => null, escribe: (n, d) => op('readwrite', (s) => s.put(JSON.parse(JSON.stringify(d)), n)),
+    ajustes: async () => ({}), lee, relee: async () => null, escribe: (n, d) => op('readwrite', (s) => s.put(JSON.parse(JSON.stringify(d)), n)),
     async versiones() { const v = await op('readonly', (s) => s.getAll(IDBKeyRange.bound('version-', 'version-\uffff'))); return v.map(({ id: i, nombre, fecha, mini }) => ({ id: i, nombre, fecha, mini })).sort((a, b) => b.fecha - a.fecha); },
     version: (v) => lee('version-' + v), async guardaVersion(v) { v.id ||= id(); await this.escribe('version-' + v.id, v); return v.id; },
     borraVersion: (v) => op('readwrite', (s) => s.delete('version-' + v)),
@@ -51,7 +57,7 @@ function local() {
 }
 function memoria() {                                  // si el navegador no deja guardar nada
   const m = new Map();
-  return { soloMemoria: true, relee: async () => null, lee: async (n) => m.get(n) ?? null, escribe: async (n, d) => { m.set(n, structuredClone(d)); },
+  return { soloMemoria: true, ajustes: async () => ({}), relee: async () => null, lee: async (n) => structuredClone(m.get(n) ?? null), escribe: async (n, d) => { m.set(n, structuredClone(d)); },
     versiones: async () => [...m].filter(([k]) => k.startsWith('version-')).map(([, v]) => v).sort((a, b) => b.fecha - a.fecha), version: async (v) => structuredClone(m.get('version-' + v)),
     guardaVersion: async (v) => { v.id ||= id(); m.set('version-' + v.id, structuredClone(v)); return v.id; }, borraVersion: async (v) => { m.delete('version-' + v); },
     subeArchivo: async (b) => { const a = id(); m.set(a, b); return a; }, archivo: async (a) => m.get(a) };

@@ -1,10 +1,13 @@
 # Lepola 8
 
-La casa en 3D para decidir colores y muebles: pintar cada pared, cambiar suelos, colocar muebles del catálogo o los que subas (foto o modelo 3D), guardar versiones y vaciarla para empezar otra vez.
+La casa en 3D para decidir colores y muebles: pintar cada pared, cambiar suelos, poner patrones y baldosas propios con sus juntas, colocar muebles del catálogo o los que traigas (enlace de la tienda, foto o modelo 3D), guardar versiones y vaciarla para empezar otra vez.
 
 - `src/plano.json`: la geometría, generada por `tools/plano.py` con las medidas de los planos.
 - `src/`: la web (three.js). `npm run build` genera `public/app.js`, que **se sube al repo** porque el servidor no compila nada.
 - `server/lepola_server.py`: sirve la página y guarda los datos. Solo librería estándar de Python.
+- `server/tienda.py`: lee la página de un producto (nombre, precio, medidas, fotos). Solo sale a direcciones públicas.
+- `server/claude.py`: encarga los muebles 3D a Claude dejando una petición en `LEPOLA_BUZON`; el bot del servidor la recoge y deja la respuesta. Claude no tiene herramientas: devuelve una lista de piezas (JSON) que `src/piezas.js` convierte en geometría. Sin buzón, la opción no aparece.
+- `src/acabados.js`: colores, materiales, juntas y patrones. `src/patron.js`: recortar una baldosa de una foto.
 - `npm run dev`: abre la casa en local sin código de acceso. `npm test`: pruebas del servidor y de navegador.
 - `dist/lepola8.html`: la misma web en un solo fichero, que guarda en el navegador. No se sube.
 

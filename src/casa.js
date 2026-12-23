@@ -2,7 +2,7 @@
 // así cada pared se pinta por separado y, vista desde fuera, la pared que estorba no se ve.
 import * as THREE from 'three';
 import plano from './plano.json';
-import { SUELOS, PAREDES, textura } from './acabados.js';
+import { SUELOS, PAREDES, TELAS, acabar, uvMetros } from './acabados.js';
 
 export { plano };
 export const COTA = { b: 0, p: plano.alto.b + plano.forjado };
@@ -71,7 +71,7 @@ export function crearCasa() {
   const malla = (g, m, padre, datos = {}, sombra = true) => {
     const o = new THREE.Mesh(g, m); o.castShadow = sombra; o.receiveShadow = true; Object.assign(o.userData, datos); padre.add(o); return o;
   };
-  const caja = (w, h, d, x, y, z, m, padre, datos) => { const o = malla(new THREE.BoxGeometry(w, h, d), m, padre, datos); o.position.set(x, y, z); return o; };
+  const caja = (w, h, d, x, y, z, m, padre, datos) => { const o = malla(new THREE.BoxGeometry(w, h, d), m, padre, datos); o.position.set(x, y, z); return uvMetros(o); };
 
   for (const pl of 'bp') {
     const G = plantas[pl] = { raiz: new THREE.Group(), habs: {}, fachada: new THREE.Group(), techos: new THREE.Group(), cortes: new THREE.Group(), huecos: new THREE.Group() };
@@ -101,9 +101,9 @@ export function crearCasa() {
       const bajo = pl === 'b' && f.n[0] === -1 && Math.max(f.a[0], f.b[0]) > -4.5;       // el muro bajo el rellano volado
       if (bajo) {
         const [z0, z1] = [f.a[1], f.b[1]].sort((a, b) => a - b), c = .5;
-        malla(quads([
+        uvMetros(malla(quads([
           { p: [[f.a[0], 0, z0], [f.a[0], 0, z1], [f.a[0], 1.9, z1], [f.a[0], 1.9, z0]] },
-          { p: [[f.a[0], 1.9, c], [f.a[0], 1.9, z1], [f.a[0], alto, z1], [f.a[0], alto, c]] }], [-1, 0, 0]), fa[pl], G.fachada, { pick: 'fachada', id: 'fachada', planta: pl });
+          { p: [[f.a[0], 1.9, c], [f.a[0], 1.9, z1], [f.a[0], alto, z1], [f.a[0], alto, c]] }], [-1, 0, 0]), fa[pl], G.fachada, { pick: 'fachada', id: 'fachada', planta: pl }));
       } else malla(geoPano(f, f.y0, alto), fa[pl], G.fachada, { pick: 'fachada', id: 'fachada', planta: pl });
     }
     if (pl === 'p') {                                                     // parte de abajo de lo que vuela
@@ -204,20 +204,16 @@ export function crearCasa() {
   const porche = caja(3.5, .02, 2.5, 3.2, -.012, -.2, mat('#c8c8c4'), raiz); porche.castShadow = false;
 
   // ---- aplicar colores ----
-  function acabado(m, tipo, tabla, color) {
-    const t = textura(tipo, tabla[tipo]?.m || 1); const antes = !!m.map;
-    m.map = t; m.color.set(color); if (antes !== !!t) m.needsUpdate = true;
-  }
   const alturas = { b: 99, p: 99 };
   return {
     raiz, plantas, panos, suelos, techos, escalera: esc, barandillas: bar, terreno, cortes,
     pintar(e2) {
-      for (const [id, o] of Object.entries(panos)) { const c = e2.paredes[id]; acabado(o.material, c?.t || 'liso', PAREDES, c?.c || BLANCO); }
-      for (const [id, o] of Object.entries(suelos)) { const c = e2.suelos[id] || sueloInicial(id); acabado(o.material, c.t, SUELOS, c.c); }
-      for (const [id, o] of Object.entries(techos)) o.material.color.set(e2.techos[id] || '#fbfaf8');
+      for (const [id, o] of Object.entries(panos)) { acabar(o.material, e2.paredes[id], PAREDES, BLANCO); }
+      for (const [id, o] of Object.entries(suelos)) { acabar(o.material, e2.suelos[id] || sueloInicial(id), SUELOS); }
+      for (const [id, o] of Object.entries(techos)) acabar(o.material, e2.techos[id], PAREDES, '#fbfaf8');
       const k = e2.comunes;
-      for (const pl of 'bp') { fa[pl].color.set(k.fachada || '#efece6'); carp[pl].color.set(k.carpinteria || '#2f3336'); pu[pl].color.set(k.puertas || '#f1efea'); }
-      comunes.pasamanos.color.set(k.carpinteria || '#2f3336'); comunes.escalera.color.set(k.escalera || '#c9a57b');
+      for (const pl of 'bp') { acabar(fa[pl], k.fachada, PAREDES, '#efece6'); carp[pl].color.set(k.carpinteria || '#2f3336'); acabar(pu[pl], k.puertas, TELAS, '#f1efea'); }
+      comunes.pasamanos.color.set(k.carpinteria || '#2f3336'); acabar(comunes.escalera, k.escalera, SUELOS, '#c9a57b');
       for (const [id, f] of Object.entries(puertas)) f(!e2.cerradas.includes(id));
     },
     altura(pl, h) {                                 // corta las paredes de una planta a h metros

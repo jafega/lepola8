@@ -4,6 +4,7 @@ Servidor de la casa 3D: https://robbiethebot.me/lepola8/ (detrás de Caddy), en 
 - Sirve la página y guarda el estado, las versiones, los muebles subidos y sus ficheros en LEPOLA_DIR.
 - La entrada es la misma que la de la web de Robbie: se pregunta a robbie-web si la cookie es válida.
   Sin sesión solo se ve la pantalla del código.
+- Lee páginas de tiendas (tienda.py) y pide muebles 3D al Claude de Robbie a través de un buzón (claude.py).
 
 Solo librería estándar.
 """
@@ -19,6 +20,9 @@ import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+
+import claude
+import tienda
 
 HOST = os.environ.get("LEPOLA_HOST", "127.0.0.1")
 PORT = int(os.environ.get("LEPOLA_PORT", "8900"))
@@ -143,6 +147,10 @@ class Lepola(BaseHTTPRequestHandler):
             return self._publico("login.html") if ruta == "" else self._json({"error": "sin sesión"}, 401)
         if ruta == "":
             return self._publico("index.html")
+        if ruta == "api/ajustes":
+            return self._json({"claude": claude.disponible(), "enlaces": True})
+        if ruta.startswith("api/muebles/"):
+            return self._mueble(ruta[12:])
         if ruta == "api/versiones":
             vs = []
             for p in (DIR / "docs").glob("version-*.json"):
@@ -213,10 +221,42 @@ class Lepola(BaseHTTPRequestHandler):
         (DIR / "docs" / f"{nombre}.json").unlink(missing_ok=True)
         return self._json({"ok": True})
 
+    def _mueble(self, ident: str):
+        """Cómo va un mueble pedido a Claude. Cuando está, lo guarda como un archivo más y apunta cuál es."""
+        if not claude.ID_RE.match(ident):
+            return self._json({"error": "no existe"}, 404)
+        with LOCK:
+            hecho = leer_doc("mueble-" + ident)
+            if hecho:
+                return self._json(hecho)
+            r = claude.mira(ident)
+            if r["estado"] in ("hecho", "error"):
+                if m := r.pop("modelo", None):
+                    r["archivo"] = secrets.token_hex(16)
+                    r.update(nombre=m["nombre"], medidas=m["medidas"])
+                    escribir(DIR / "archivos" / r["archivo"], json.dumps(m, ensure_ascii=False).encode())
+                escribir(DIR / "docs" / f"mueble-{ident}.json", json.dumps(r, ensure_ascii=False).encode())
+                claude.olvida(ident)
+        return self._json(r)
+
+    def _orden(self, que: str, d: dict):
+        if que == "enlace":
+            return self._json(tienda.lee(str(d.get("url") or "")[:3000]))
+        if que == "traer":
+            return self._enviar(200, tienda.trae(str(d.get("url") or "")[:3000]), "application/octet-stream")
+        return self._json({"id": claude.pide(d, DIR / "archivos")})
+
     def do_POST(self):
-        n = self._entra(MAX_ARCHIVO)
+        que = self.path.removeprefix(BASE + "/api/")
+        n = self._entra(64 * 1024 if que in ("enlace", "traer", "muebles") else MAX_ARCHIVO)
         if n is None:
             return None
+        if que in ("enlace", "traer", "muebles"):
+            try:
+                d = json.loads(self.rfile.read(n))
+                return self._orden(que, d if isinstance(d, dict) else {})
+            except (tienda.NoSePuede, ValueError) as e:
+                return self._json({"error": str(e) if not isinstance(e, (json.JSONDecodeError, UnicodeError)) else "datos no válidos"}, 400)
         if self.path != BASE + "/api/archivos" or n == 0:
             return self._corta("no existe", 404)
         if n + sum(p.stat().st_size for p in (DIR / "archivos").iterdir()) > MAX_TOTAL:

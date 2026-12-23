@@ -8,6 +8,9 @@ import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 
+import { construyePiezas } from './piezas.js';
+import { viste } from './muebles.js';
+
 export const EXT_MODELO = ['glb', 'gltf', 'obj', 'fbx', 'stl'];
 export const extension = (n) => (n.split('.').pop() || '').toLowerCase();
 
@@ -21,19 +24,20 @@ async function abre(blob, ext) {
   if (ext === 'obj') return new OBJLoader().parse(await blob.text());
   if (ext === 'fbx') return new FBXLoader().parse(await blob.arrayBuffer(), '');
   if (ext === 'stl') { const g = new STLLoader().parse(await blob.arrayBuffer()); g.computeVertexNormals(); const o = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: '#cfcac0', roughness: .8 })); o.rotation.x = -Math.PI / 2; return new THREE.Group().add(o); }
+  if (ext === 'piezas') { const m = JSON.parse(await blob.text()), g = construyePiezas(m); g.userData.materiales = m.materiales; return g; }      // lo ha hecho Claude
   throw new Error('Formato no admitido.');
 }
 
 export async function leeModelo(blob, ext) {
-  const o = await abre(blob, ext), luces = [];
-  o.traverse((n) => { if (n.isLight || n.isCamera) luces.push(n); if (n.isMesh) { n.castShadow = n.receiveShadow = true; n.frustumCulled = !n.isSkinnedMesh; } });
+  const o = await abre(blob, ext), luces = [], materiales = o.userData.materiales;
+  o.traverse((n) => { if (n.isLight || n.isCamera) luces.push(n); if (n.isMesh) { n.castShadow = !n.material.transparent; n.receiveShadow = true; n.frustumCulled = !n.isSkinnedMesh; } });
   luces.forEach((n) => n.removeFromParent());
   o.updateMatrixWorld(true);
   const b = new THREE.Box3().setFromObject(o), t = b.getSize(new THREE.Vector3()), c = b.getCenter(new THREE.Vector3());
   if (b.isEmpty() || !(t.x + t.y + t.z > 0)) throw new Error('El modelo está vacío.');
   const g = new THREE.Group(); o.position.sub(new THREE.Vector3(c.x, b.min.y, c.z)); g.add(o);
-  const max = Math.max(t.x, t.y, t.z), k = max > 400 ? .001 : max > 8 ? .01 : 1;      // milímetros, centímetros o metros
-  return { objeto: g, natural: [t.x, t.z, t.y], medidas: [t.x * k, t.z * k, t.y * k].map((n) => Math.max(.01, +n.toFixed(3))) };
+  const max = Math.max(t.x, t.y, t.z), k = ext === 'piezas' ? 1 : max > 400 ? .001 : max > 8 ? .01 : 1;      // milímetros, centímetros o metros
+  return { objeto: g, materiales, natural: [t.x, t.z, t.y], medidas: [t.x * k, t.z * k, t.y * k].map((n) => Math.max(.01, +n.toFixed(3))) };
 }
 
 const cacheM = new Map(), cacheT = new Map();
@@ -43,12 +47,19 @@ const texturaDe = (alm, a) => unaVez(cacheT, a, async () => {
   const t = await new THREE.TextureLoader().loadAsync(u); URL.revokeObjectURL(u); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
 });
 
+/** Las partes que se pueden pintar por separado de un mueble hecho por Claude. */
+export async function partesDe(it, alm) { return it.modo === 'modelo' && it.ext === 'piezas' ? (await modeloDe(it, alm)).materiales : null; }
+const modeloDe = (it, alm) => unaVez(cacheM, it.archivo, async () => leeModelo(await alm.archivo(it.archivo), it.ext));
 export async function construirPropio(it, alm) {
   const g = new THREE.Group(), { w, d, h } = it;
   if (it.modo === 'modelo') {
-    const m = await unaVez(cacheM, it.archivo, async () => leeModelo(await alm.archivo(it.archivo), it.ext));
+    const m = await modeloDe(it, alm);
     const o = m.objeto.clone(true); o.scale.set(w / (m.natural[0] || 1), h / (m.natural[2] || 1), d / (m.natural[1] || 1));
     if (it.tinte) o.traverse((n) => { if (n.isMesh) n.material = [].concat(n.material).map((x) => { const y = x.clone(); y.color?.set(it.tinte); return y; }); if (n.isMesh && n.material.length === 1) n.material = n.material[0]; });
+    if (it.partes) {                                   // colores y telas por partes: cada mueble con sus materiales
+      const mios = new Map(); o.traverse((n) => { if (!n.isMesh || Array.isArray(n.material) || !it.partes[n.material.name]) return; const v = n.material; if (!mios.has(v)) { const y = v.clone(), a = it.partes[v.name]; if (typeof a === 'object') { y.userData.acabado = a; } else y.color.set(a); y.sheenColor?.set(a.c || a); mios.set(v, y); } n.material = mios.get(v); if (n.material.userData.acabado) n.geometry = n.geometry.clone(); });
+      viste(o);
+    }
     return g.add(o);
   }
   const t = await texturaDe(alm, it.archivo);
