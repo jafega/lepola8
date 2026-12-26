@@ -228,4 +228,28 @@ for p in ps:
     if max(p["a"][1], p["b"][1]) <= DUCHA2 + .01 and abs(p["a"][1] - p["b"][1]) + abs(p["a"][0] - p["b"][0]) > .5: p["zona"] = "ducha"      # las otras dos de la ducha ya iban aparte
 de["bano2"]["panos"] = [q for p in ps for q in (nuevos if p is larga else [p])]
 
+# Lo de fuera. El porche y la jardinera están dibujados en el plano de la planta baja; la terraza no: su largo es el del salón y
+# su fondo y lo que baja están calculados a ojo del vídeo de la casa. "nivel" es la altura de su suelo; las paredes son las de la fachada.
+X, ZC, ESCALON, PELDANO, FIN = 1.436, -1.456, .807, .98, 7.647      # fachada del salón, pared de la cocina, borde del porche, peldaño y esquina del salón
+BORDE, BAJA, JAR = 4.953, -.36, (2.76, .503, 1.747)      # hasta donde llega el porche, lo que baja la terraza y la jardinera
+FONDO = 4.1
+fachada = next(f for f in casa["plantas"]["b"]["fachada"] if f["n"] == [1, 0] and abs(f["a"][0] - X) < .002)
+def exterior(hid, z1, z0, sube):
+    hs = [[round(max(0, h0 - (FIN - z1)), 3), round(h1 - (FIN - z1), 3), round(s + sube, 3), round(t + sube, 3)] for h0, h1, s, t in fachada["huecos"] if h1 > FIN - z1 and h0 < FIN - z0]
+    return {"id": hid, "a": [X, z1], "b": [X, z0], "n": [1, 0], "huecos": hs, "alto": round(ALTO["b"] + sube, 3), "inicial": "revoco"}
+for hid, nombre, nivel, c, ps in (
+    ("porche", "Porche", 0, [[X, ZC], [BORDE, ZC], [BORDE, JAR[1]], [JAR[0], JAR[1]], [JAR[0], ESCALON], [X, ESCALON]],
+     [{"id": "porche-0", "a": [X, ZC], "b": [BORDE, ZC], "n": [0, 1], "huecos": [], "alto": ALTO["b"], "inicial": "piedra"}, exterior("porche-1", ESCALON, ZC, 0)]),
+    ("terraza", "Terraza", BAJA, [[X, ESCALON], [JAR[0], ESCALON], [JAR[0], JAR[2]], [FONDO, JAR[2]], [FONDO, FIN], [X, FIN]], [exterior("terraza-0", FIN, ESCALON, -BAJA)]),
+):
+    casa["habitaciones"].append({"id": hid, "nombre": nombre, "planta": "b", "contorno": c, "area": round(Polygon(c).area, 2), "panos": ps, "libres": [], "fuera": True, "nivel": nivel})
+# lo que se ve desde dentro de la cara de abajo del forjado (sobre la escalera): no lleva el color de la fachada
+bajo = Polygon(casa["plantas"]["b"]["casco"]).intersection(Polygon(casa["plantas"]["p"]["casco"]))
+for hid in ("vacio", "escalera-p"): bajo = bajo.difference(Polygon(de[hid]["contorno"]))
+r3 = lambda anillo: [[round(x, 3), round(y, 3)] for x, y in anillo.coords[:-1]]
+trozos_ = lambda b: [[r3(g.exterior), [r3(i) for i in g.interiors]] for g in (b.geoms if hasattr(b, "geoms") else [b]) if g.area > .0005]
+casa["bajoForjado"] = trozos_(bajo)
+casa["vuelo"] = trozos_(Polygon(casa["plantas"]["p"]["casco"]).difference(Polygon(casa["plantas"]["b"]["casco"])).difference(Polygon(de["escalera-p"]["contorno"])))      # y esto, desde fuera
+casa["fuera"] = {"jardinera": [JAR[0], JAR[1], BORDE, JAR[2]], "peldano": [X, ESCALON, JAR[0], PELDANO], "cesped": -.42}
+
 Path(__file__).parent.parent.joinpath("src/plano.json").write_text(json.dumps(casa, ensure_ascii=False, separators=(",", ":")))

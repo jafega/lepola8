@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { plano, habs, COTA, dentro, aBorde } from './casa.js';
 
-const MAX = 40, UNE = { vacio: 'salon', despacho: 'distribuidor', 'escalera-p': 'distribuidor', 'escalera-b': 'hall' };      // las que están abiertas entre sí
+const MAX = 40, UNE = { vacio: 'salon', despacho: 'distribuidor', 'escalera-p': 'distribuidor', 'escalera-b': 'hall', terraza: 'porche' };      // las que están abiertas entre sí
 const NUM = {}; for (const r of plano.habitaciones) if (!UNE[r.id]) NUM[r.id] = Object.keys(NUM).length + 1;
 export const grupo = (id) => UNE[id] || id;
 const CALIDA = new THREE.Color('#ffe6c8'), X0 = -5.6, Z0 = -8.6, ANCHO = 11.2, LARGO = 16.8, PASO = .08;
@@ -19,7 +19,7 @@ if (cuantas > 0) {
   mat3 deVista = mat3(viewMatrix); vec3 donde = geometryPosition * deVista + cameraPosition, haciaM = geometryNormal * deVista;
   vec2 uvS = (donde.xz + haciaM.xz * .1 - marcoSalas.xy) / marcoSalas.zw; vec4 qS = texture2D(mapaSalas, uvS);
   float salaN = uvS.x < 0. || uvS.y < 0. || uvS.x > 1. || uvS.y > 1. ? 0. : floor((donde.y > ${(COTA.p - .15).toFixed(3)} ? qS.g : qS.r) * 255. + .5);
-  if (salaN > 0. && donde.y > -.02) {
+  if (salaN > 0. && donde.y > (qS.b > .5 ? -.4 : -.02)) {
     #if defined( RE_IndirectDiffuse )
     irradiance += rebote[int(salaN)];
     #endif
@@ -42,14 +42,14 @@ function mapa() {                                     // rojo: planta baja; verd
     for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
       const x = X0 + (i + .5) * PASO, z = Z0 + (j + .5) * PASO; let r = rs.find((q) => dentro(q.contorno, x, z));
       if (!r && dentro(casco, x, z)) r = rs.map((q) => [aBorde(q.contorno, x, z), q]).sort((a, b) => a[0] - b[0])[0][1];      // el grueso de los muros, para las puertas
-      if (r) d[(j * W + i) * 4 + k] = NUM[grupo(r.id)];
+      if (r) d[(j * W + i) * 4 + k] = NUM[grupo(r.id)]; if (r?.fuera) d[(j * W + i) * 4 + 2] = 255;
     }
   });
   const t = new THREE.DataTexture(d, W, H, THREE.RGBAFormat); t.magFilter = t.minFilter = THREE.NearestFilter; t.needsUpdate = true; return t;
 }
 
 // ---- luces del techo: las normales de cualquier casa, repartidas según el tamaño ----
-export const FOCOS = plano.habitaciones.filter((r) => !r.id.startsWith('escalera') && r.id !== 'vacio').flatMap((r) => {
+export const FOCOS = plano.habitaciones.filter((r) => !r.id.startsWith('escalera') && r.id !== 'vacio' && r.id !== 'terraza').flatMap((r) => {
   const xs = r.contorno.map((c) => c[0]), zs = r.contorno.map((c) => c[1]), x0 = Math.min(...xs), z0 = Math.min(...zs), w = Math.max(...xs) - x0, l = Math.max(...zs) - z0, nx = Math.max(1, Math.round(w / 3.2)), nz = Math.max(1, Math.round(l / 3.2)); let s = [];
   for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) { const x = x0 + (i + .5) / nx * w, z = z0 + (j + .5) / nz * l; if (dentro(r.contorno, x, z) && aBorde(r.contorno, x, z) > .35) s.push([x, z]); }
   if (!s.length) { let mejor = [-1]; for (let x = x0; x < x0 + w; x += .15) for (let z = z0; z < z0 + l; z += .15) if (dentro(r.contorno, x, z)) { const q = aBorde(r.contorno, x, z); if (q > mejor[0]) mejor = [q, x, z]; } s = [mejor.slice(1)]; }
@@ -73,7 +73,7 @@ export function enciende(g, noche) { g.traverse((o) => { if (o.isMesh) for (cons
 export function alumbra(luces) {
   u.cuantas.value = Math.min(MAX, luces.length); if (!luces.length) return; u.mapaSalas.value ||= mapa(); for (const r of u.rebote.value) r.set(0, 0, 0);
   luces.slice(0, MAX).forEach((l, i) => {
-    const n = NUM[grupo(l.sala)], area = plano.habitaciones.filter((r) => grupo(r.id) === grupo(l.sala)).reduce((s, r) => s + r.area, 0), k = l.fuerza * (l.foco ? .55 : .9) / (area + 4);
+    const n = NUM[grupo(l.sala)], area = plano.habitaciones.filter((r) => grupo(r.id) === grupo(l.sala)).reduce((s, r) => s + r.area, 0), k = l.fuerza * (l.foco ? .55 : .9) / (area + 4) * (habs[l.sala].fuera ? .3 : 1);
     u.sitioLuz.value[i].set(l.x, l.y - (l.foco ? .05 : 0), l.z, n); u.colorLuz.value[i].set(CALIDA.r * l.fuerza, CALIDA.g * l.fuerza, CALIDA.b * l.fuerza, l.foco ? 1 : 0); u.rebote.value[n].add(new THREE.Vector3(CALIDA.r, CALIDA.g, CALIDA.b).multiplyScalar(k));
   });
 }

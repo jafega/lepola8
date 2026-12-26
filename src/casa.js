@@ -2,7 +2,8 @@
 // así cada pared se pinta por separado y, vista desde fuera, la pared que estorba no se ve.
 import * as THREE from 'three';
 import plano from './plano.json';
-import { SUELOS, PAREDES, TELAS, acabar, uvMetros } from './acabados.js';
+import { SUELOS, PAREDES, TELAS, acabar, norma, uvMetros } from './acabados.js';
+import { crearFuera, OCRE, PIEDRA } from './fuera.js';
 
 export { plano };
 export const COTA = { b: 0, p: plano.alto.b + plano.forjado };
@@ -13,6 +14,12 @@ export const px = (x, y, pl) => [PX(x), (y * 0.553846 - (pl === 'p' ? 26 : 0) - 
 export const habs = Object.fromEntries(plano.habitaciones.map((h) => [h.id, h]));
 export const dentro = (c, x, z) => { let s = false; for (let i = 0, j = c.length - 1; i < c.length; j = i++) if ((c[i][1] > z) !== (c[j][1] > z) && x < (c[j][0] - c[i][0]) * (z - c[i][1]) / (c[j][1] - c[i][1]) + c[i][0]) s = !s; return s; };
 export const aBorde = (c, x, z) => Math.min(...c.map(([a, b], i) => { const [e, f] = c[(i + 1) % c.length], u = e - a, v = f - b, k = Math.max(0, Math.min(1, ((x - a) * u + (z - b) * v) / (u * u + v * v || 1))); return Math.hypot(a + u * k - x, b + v * k - z); }));
+/** Altura del suelo de una habitación, y la del suelo que hay en un punto (la terraza está más baja que la casa). */
+export const cota = (r) => COTA[r.planta] + (r.nivel || 0);
+export const cotaEn = (pl, x, z) => { const r = plano.habitaciones.find((q) => q.nivel && q.planta === pl && dentro(q.contorno, x, z)); return r ? cota(r) : COTA[pl]; };
+export { OCRE };
+/** De qué son las paredes mientras no se pinten: las de dentro, blancas; las de fuera, como la fachada o de piedra. */
+export const paredInicial = (id, fachada) => { const i = habDePano(id).panos.find((p) => p.id === id)?.inicial; return i === 'piedra' ? PIEDRA : i === 'revoco' ? norma(fachada, OCRE) : { t: 'liso', c: BLANCO }; };
 export const habDePano = (id) => habs[id.replace(/-\d+$/, '')];
 
 function quads(lista, normal) {                       // lista de [p0,p1,p2,p3,uv...] en orden
@@ -76,7 +83,7 @@ export function crearCasa() {
   const panos = {}, suelos = {}, techos = {}, puertas = {}, plantas = {};
   const mat = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: .9, ...o });
   const comunes = {
-    fachada: mat('#efece6', { shadowSide: THREE.DoubleSide }), carpinteria: mat('#2f3336', { roughness: .5 }),
+    fachada: mat(OCRE, { shadowSide: THREE.DoubleSide }), carpinteria: mat('#2f3336', { roughness: .5 }),
     puertas: mat('#f1efea', { roughness: .6 }), escalera: mat('#c9a57b', { roughness: .7 }),
     corte: new THREE.MeshBasicMaterial({ color: '#3a3f47', side: THREE.DoubleSide }), jamba: { b: mat(BLANCO, { side: THREE.DoubleSide, clippingPlanes: [cortes.b] }), p: mat(BLANCO, { side: THREE.DoubleSide, clippingPlanes: [cortes.p] }) },
     vidrio: new THREE.MeshStandardMaterial({ color: '#bcd6e2', transparent: true, opacity: .22, roughness: .05, metalness: .1, depthWrite: false }),
@@ -96,15 +103,16 @@ export function crearCasa() {
     const alto = plano.alto[pl], D = plano.plantas[pl];
 
     for (const h of plano.habitaciones.filter((x) => x.planta === pl)) {
-      const gh = G.habs[h.id] = new THREE.Group(); G.raiz.add(gh);
+      const gh = G.habs[h.id] = new THREE.Group(); G.raiz.add(gh); gh.position.y = h.nivel || 0;
       for (const p of h.panos) {
         const m = mat(BLANCO, { shadowSide: THREE.DoubleSide, clippingPlanes: [cortes[pl]] });
-        panos[p.id] = malla(geoPano(p, p.y0 || 0, p.alto || alto), m, gh, { pick: 'pared', id: p.id, planta: pl });
+        if (h.fuera) m.shadowSide = THREE.FrontSide;
+        panos[p.id] = malla(geoPano(h.fuera ? { ...p, a: p.a.map((v, i) => v + p.n[i] * .006), b: p.b.map((v, i) => v + p.n[i] * .006) } : p, p.y0 || 0, p.alto || alto), m, gh, { pick: 'pared', id: p.id, planta: pl });
         for (const q of p.huecos) if (q[4]) malla(geoArco(p, q), m, gh, { pick: 'pared', id: p.id, planta: pl });
       }
       if (h.id !== 'vacio' && h.id !== 'escalera-p')
         suelos[h.id] = malla(geoPlana(h.contorno, .002, true), mat('#fff', { roughness: .75 }), gh, { pick: 'suelo', id: h.id, planta: pl });
-      if (h.id !== 'escalera-b') {
+      if (h.id !== 'escalera-b' && !h.fuera) {
         // el salón solo tiene techo bajo el despacho: el resto es doble altura
         const zc = habs.vacio.contorno.reduce((a, c) => Math.min(a, c[1]), 99);
         const c = h.id === 'salon' ? h.contorno.map(([x, z]) => [x, Math.min(z, zc)]) : h.contorno;
@@ -122,11 +130,13 @@ export function crearCasa() {
         uvMetros(malla(quads([
           { p: [[f.a[0], 0, z0], [f.a[0], 0, z1], [f.a[0], 1.9, z1], [f.a[0], 1.9, z0]] },
           { p: [[f.a[0], 1.9, c], [f.a[0], 1.9, z1], [f.a[0], alto, z1], [f.a[0], alto, c]] }], [-1, 0, 0]), fa[pl], G.fachada, { pick: 'fachada', id: 'fachada', planta: pl }));
+      } else if (pl === 'b' && f.n[1] === 1 && Math.max(f.a[0], f.b[0]) < -4) {      // la trasera del garaje: por encima del rellano ya se ve desde dentro
+        malla(geoPano(f, f.y0, 1.9), fa[pl], G.fachada, { pick: 'fachada', id: 'fachada', planta: pl }); malla(geoPano(f, 1.9, alto), mat('#efece6', { shadowSide: THREE.DoubleSide, clippingPlanes: [cortes.b] }), G.fachada);
       } else malla(geoPano(f, f.y0, alto), fa[pl], G.fachada, { pick: 'fachada', id: 'fachada', planta: pl });
     }
     if (pl === 'p') {                                                     // parte de abajo de lo que vuela
-      const agu = (id) => habs[id].contorno.map(([x, z]) => [x, z]);
-      malla(geoPlana(D.casco, -plano.forjado, false, [agu('vacio'), agu('escalera-p')]), fa.p, G.fachada, { pick: 'fachada', id: 'fachada', planta: pl }, false);
+      for (const [c, a] of plano.vuelo) malla(geoPlana(c, -plano.forjado, false, a), fa.p, G.fachada, { pick: 'fachada', id: 'fachada', planta: pl }, false);
+      const dentroF = mat('#efece6', { clippingPlanes: [cortes.p] }); for (const [c, a] of plano.bajoForjado) malla(geoPlana(c, -plano.forjado, false, a), dentroF, G.fachada, {}, false);
     }
 
     const capas = { muros: [], huecos: [] };
@@ -248,17 +258,17 @@ export function crearCasa() {
   // ---- terreno ----
   const terreno = new THREE.Mesh(new THREE.CircleGeometry(40, 64), mat('#dfe4e2', { roughness: 1 }));
   terreno.rotation.x = -Math.PI / 2; terreno.position.y = -.03; terreno.receiveShadow = true; raiz.add(terreno);
-  const porche = caja(3.5, .02, 2.5, 3.2, -.012, -.2, mat('#c8c8c4'), raiz); porche.castShadow = false;
+  const fuera = crearFuera(fa.b); raiz.add(fuera.g);
 
   // ---- aplicar colores ----
   return {
-    raiz, plantas, panos, suelos, techos, escalera: esc, barandillas: bar, terreno, cortes,
+    raiz, plantas, panos, suelos, techos, escalera: esc, barandillas: bar, terreno, fuera, cortes,
     pintar(e2) {
-      for (const [id, o] of Object.entries(panos)) { acabar(o.material, e2.paredes[id], PAREDES, BLANCO); }
+      for (const [id, o] of Object.entries(panos)) { acabar(o.material, e2.paredes[id], PAREDES, paredInicial(id, e2.comunes.fachada)); }
       for (const [id, o] of Object.entries(suelos)) { acabar(o.material, e2.suelos[id] || sueloInicial(id), SUELOS); }
       for (const [id, o] of Object.entries(techos)) acabar(o.material, e2.techos[id], PAREDES, '#fbfaf8');
       const k = e2.comunes; alzaMuro(k.murete === 'alto');
-      for (const pl of 'bp') { acabar(fa[pl], k.fachada, PAREDES, '#efece6'); carp[pl].color.set(k.carpinteria || '#2f3336'); acabar(pu[pl], k.puertas, TELAS, '#f1efea'); }
+      for (const pl of 'bp') { acabar(fa[pl], k.fachada, PAREDES, OCRE); carp[pl].color.set(k.carpinteria || '#2f3336'); acabar(pu[pl], k.puertas, TELAS, '#f1efea'); }
       comunes.pasamanos.color.set(k.carpinteria || '#2f3336'); acabar(comunes.escalera, k.escalera, SUELOS, '#c9a57b');
       for (const [id, f] of Object.entries(puertas)) f(!e2.cerradas.includes(id));
     },
@@ -277,7 +287,12 @@ export function crearCasa() {
         for (const o of G.huecos.children) o.visible = !id || o.userData.habs.includes(id);
         for (const [k, g] of Object.entries(G.habs)) g.visible = !id || k === id;
       }
-      esc.visible = porche.visible = !id; muro.visible = !id || id === 'despacho'; for (const b of bar.children) b.visible = !id || aBorde(habs[id].contorno, b.position.x, b.position.z) < .2;
+      esc.visible = !id; muro.visible = !id || id === 'despacho'; for (const b of bar.children) b.visible = !id || aBorde(habs[id].contorno, b.position.x, b.position.z) < .2;
+    },
+    alrededor(si, { andando = false, solo = false } = {}) {      // lo de fuera; sus paredes taparían la casa desde el jardín: solo paseando, con la casa entera o viendo la terraza sola
+      fuera.g.visible = si; fuera.zocalo(plantas.b.fachada.visible, solo); fuera.prado.visible = andando; fuera.trozo.visible = !andando; terreno.visible = !andando; terreno.position.y = si ? plano.fuera.cesped - .03 : -.03;
+      for (const o of fuera.lados) o.visible = andando || !solo && plantas.b.fachada.visible;
+      for (const r of plano.habitaciones) if (r.fuera) { if (!si) plantas.b.habs[r.id].visible = false; for (const p of r.panos) panos[p.id].visible = solo || plantas.b.fachada.visible; }
     },
     sombras(dentro) {                               // desde arriba, las paredes que no se ven tampoco dan sombra
       const lado = dentro ? THREE.DoubleSide : THREE.FrontSide;
@@ -287,5 +302,6 @@ export function crearCasa() {
   };
 }
 
+const FUERA = { porche: { t: 'baldosa', c: '#b3603d', p: { w: 25, h: 25, jm: 6, jc: '#8d6a55' } }, terraza: { t: 'arido', c: SUELOS.arido.color } };
 const HUMEDAS = { cocina: 'baldosa', aseo: 'baldosa', bano1: 'baldosa', bano2: 'baldosa', garaje: 'liso' };
-export function sueloInicial(id) { const t = HUMEDAS[id] || 'madera'; return { t, c: SUELOS[t].color }; }
+export function sueloInicial(id) { if (FUERA[id]) return structuredClone(FUERA[id]); const t = HUMEDAS[id] || 'madera'; return { t, c: SUELOS[t].color }; }

@@ -10,12 +10,15 @@ export const SUELOS = {
   hidraulico: { nombre: 'Hidráulico', color: '#9fb0b3', m: 0.8 },
   liso: { nombre: 'Microcemento', color: '#bdbab4', m: 2 },
   moqueta: { nombre: 'Moqueta', color: '#b7b0a5', m: 0.6 },
+  arido: { nombre: 'Árido lavado', color: '#a39d92', m: 0.8 },
+  cesped: { nombre: 'Césped', color: '#93ad66', m: 1.4 },
 };
 export const TELAS = { liso: { nombre: 'Liso', m: 1 }, moqueta: { nombre: 'Tejido', m: .3 }, rayas: { nombre: 'Rayas', m: .3 }, madera: { nombre: 'Madera', m: 1.8 } };
 export const PAREDES = {
   liso: { nombre: 'Pintura', m: 1 },
   azulejo: { nombre: 'Azulejo', m: 0.6 },
   ladrillo: { nombre: 'Ladrillo', m: 0.8 },
+  piedra: { nombre: 'Piedra', m: 2 },
   lamas: { nombre: 'Lamas', m: 0.6 },
   rayas: { nombre: 'Rayas', m: 0.6 },
   zocalo: { nombre: 'Panel', m: 0.9 },
@@ -51,6 +54,21 @@ const DIBUJOS = {
       c.moveTo(i * w, y0); c.lineTo((i + 1) * w, y1); c.lineTo((i + 1) * w, y1 + h); c.lineTo(i * w, y0 + h); c.closePath();
       c.fill(); c.strokeStyle = 'rgba(40,25,10,.3)'; c.lineWidth = 1.5; c.stroke();
     }
+  },
+  arido(c, T) {                                       // piedrecitas de río a la vista
+    c.fillStyle = g(176); c.fillRect(0, 0, T, T);
+    for (let i = 0; i < 5200; i++) { const x = azar() * T, y = azar() * T, r = 1.5 + azar() * 3, a = azar() * 3, q = 150 + azar() * 105 | 0, w = azar() * 16 | 0; c.fillStyle = `rgb(${q},${q - w / 2 | 0},${q - w})`; for (const [i2, j2] of [[0, 0], [x < 6 ? T : x > T - 6 ? -T : 0, y < 6 ? T : y > T - 6 ? -T : 0]]) { c.beginPath(); c.ellipse(x + i2, y + j2, r, r * .7, a, 0, 7); c.fill(); } }
+  },
+  cesped(c, T) {
+    c.fillStyle = g(190); c.fillRect(0, 0, T, T); c.lineWidth = 1.3;
+    for (let i = 0; i < 9000; i++) { const x = azar() * T, y = azar() * T, a = azar() * 6.3, l = 4 + azar() * 7, q = 150 + azar() * 105 | 0; c.strokeStyle = `rgb(${q - 8},${q},${q - 22})`; for (const [i2, j2] of [[0, 0], [x < 12 ? T : x > T - 12 ? -T : 0, y < 12 ? T : y > T - 12 ? -T : 0]]) { c.beginPath(); c.moveTo(x + i2, y + j2); c.lineTo(x + i2 + Math.cos(a) * l, y + j2 + Math.sin(a) * l); c.stroke(); } }
+  },
+  piedra(c, T) {                                      // mampostería irregular, con su junta
+    const nx = 5, ny = 8, S = Array.from({ length: nx * ny }, (_, i) => [((i % nx) + .5 + (Math.floor(i / nx) % 2) * .5 + (azar() - .5) * .75) / nx, (Math.floor(i / nx) + .5 + (azar() - .5) * .7) / ny, 186 + azar() * 69, azar() * 22]), im = c.createImageData(T, T), d = im.data, ca = (v) => v - Math.round(v);
+    for (let j = 0; j < T; j++) for (let i = 0; i < T; i++) {
+      const u = i / T, v = j / T; let a = 9, b = 9, q = S[0]; for (const s of S) { const x = ca(u - s[0]) * nx, y = ca(v - s[1]) * ny, r = Math.sqrt(x * x + y * y); if (r < a) { b = a; a = r; q = s; } else if (r < b) b = r; }
+      const e = Math.min(1, Math.max(0, (b - a - .035) / .09)), n = q[2] - 9 + azar() * 18, k = (j * T + i) * 4, h = 128 + e * (n - 128); d[k] = h; d[k + 1] = h - e * q[3] * .35; d[k + 2] = h - e * q[3]; d[k + 3] = 255;
+    } c.putImageData(im, 0, 0);
   },
   moqueta(c, T) { for (let i = 0; i < T; i += 2) for (let j = 0; j < T; j += 2) { c.fillStyle = g(222 + azar() * 33 | 0); c.fillRect(i, j, 2, 2); } },
   lamas(c, T) { const n = 12, w = T / n; for (let i = 0; i < n; i++) { const d = c.createLinearGradient(i * w, 0, (i + 1) * w, 0); d.addColorStop(0, g(80)); d.addColorStop(.25, g(110)); d.addColorStop(.3, g(250)); d.addColorStop(.9, g(235)); d.addColorStop(1, g(130)); c.fillStyle = d; c.fillRect(i * w, 0, w + 1, T); } },

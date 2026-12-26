@@ -228,6 +228,16 @@ PARTES.push(async ({ abre, foto, guardado }) => {
   await p.reload(); await p.waitForSelector('#lista img', { state: 'attached' }); assert.deepEqual([await p.getAttribute('#deNoche', 'aria-checked'), await p.getAttribute('#focos', 'aria-checked')], ['true', 'false']);
   await p.click('#pasear'); assert.equal(await p.isVisible('#deNoche'), true); await foto(p, 'noche-paseo'); await p.click('#deNoche'); assert.equal(await p.isHidden('#focos'), true); paso('de día y de noche');
 });
+PARTES.push(async ({ abre, foto, guardado, doc }) => {
+  // el porche y la terraza: se ponen cosas, se pintan aparte y se sale a pasear
+  const p = await abre(); await foto(p, "fuera-plano"); await p.selectOption('#habitacion', 'terraza'); await p.waitForTimeout(500); await p.click('.poner:has-text("Puf")'); await guardado(p); let e = await doc(); const puf = e.items.at(-1);
+  assert.ok(puf.planta === 'b' && puf.y === 0 && puf.x > 1.44 && puf.x < 4.1 && puf.z > .8 && puf.z < 7.65, JSON.stringify(puf)); assert.match(await p.textContent('#ficha header'), /Terraza/); await foto(p, 'terraza');
+  await p.keyboard.press('Escape'); await p.click('#grupos button:text-is("Decoración")'); await p.click('.poner:has-text("Lámpara de techo")'); assert.match(await p.textContent('#aviso'), /no tiene techo/); assert.equal((await doc()).items.length, e.items.length);
+  await p.click('.poner:has-text("Cuadro")'); await guardado(p); e = await doc(); const cu = e.items.at(-1); assert.ok(cu.rot === 90 && cu.x > 1.436 && cu.x < 1.6, JSON.stringify(cu)); await p.keyboard.press('Delete'); await guardado(p);
+  const suelo = async () => { for (const [x, y] of [[1060, 300], [1100, 301], [1000, 300], [1130, 303]]) { await p.mouse.click(x, y); if (/^SueloTerraza/.test(await p.textContent('#ficha h2').catch(() => ''))) return; } assert.fail('no se toca el suelo de la terraza'); };
+  await p.selectOption('#habitacion', ''); await p.waitForTimeout(600); await suelo(); await p.click('#ficha button:text-is("Casa")'); await p.locator('#ficha .colores button').nth(3).click(); await guardado(p); e = await doc(); assert.deepEqual(Object.keys(e.suelos).sort(), ['porche', 'terraza']); assert.deepEqual(e.paredes, {}); await foto(p, 'terraza-suelo');
+  await p.click('#pasear'); await p.waitForTimeout(600); await foto(p, 'terraza-paseo'); await p.click('#pasear'); await p.selectOption('#habitacion', 'porche'); await p.waitForTimeout(500); await foto(p, 'porche'); paso('poner cosas en la terraza y el porche');
+});
 const FOTO = (async ({ abre, foto }) => {
   // pasear con la foto realista: se revela sola y se puede guardar
   const p = await abre({ conFoto: 1, viewport: { width: 330, height: 260 } }); await p.evaluate(() => document.querySelector('#pasear').click());
