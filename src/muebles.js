@@ -35,6 +35,10 @@ function asiento(t, plazas) {
     const c = t.caja(uw - .03, h - as - .02, .17, x, as + .02, -d / 2 + f + .06, t.a, .07); c.rotation.x = -.14;
   }
 }
+function chaise(t, s) {                               // s: a qué lado queda la parte larga
+  const D0 = t.d, W0 = t.w; t.d = Math.min(.95, D0); const z = -(D0 - t.d) / 2; const antes = t.g; t.g = new THREE.Group(); asiento(t, 3); t.g.position.z = z; antes.add(t.g); t.g = antes; t.d = D0;
+  const cw = W0 * .33; t.caja(cw, .3, D0 - .8, s * (W0 / 2 - cw / 2), .1, D0 / 2 - (D0 - .8) / 2, t.a, .05); t.caja(cw - .02, .08, D0 - .8, s * (W0 / 2 - cw / 2), .38, D0 / 2 - (D0 - .8) / 2, t.a, .035);
+}
 function frentes(t, n, y0, y1, m = t.a, tir = true, cajones = 0) {
   const { w, d } = t, uw = w / n;
   for (let i = 0; i < n; i++) {
@@ -107,10 +111,8 @@ const D = (nombre, grupo, m, c, f, o = {}) => ({ nombre, grupo, m, c, f, ...o })
 export const TIPOS = {
   sofa2: D('Sofá 2 plazas', 'Salón', [1.7, .9, .82], ['#8d9a94', '#3b3027'], (t) => asiento(t, 2)),
   sofa3: D('Sofá 3 plazas', 'Salón', [2.4, .95, .82], ['#b9b2a6', '#3b3027'], (t) => asiento(t, 3)),
-  chaise: D('Sofá chaise longue', 'Salón', [2.8, 1.6, .82], ['#a7a9a6', '#3b3027'], (t) => {
-    const D0 = t.d, W0 = t.w; t.d = Math.min(.95, D0); const z = -(D0 - t.d) / 2; const antes = t.g; t.g = new THREE.Group(); asiento(t, 3); t.g.position.z = z; antes.add(t.g); t.g = antes; t.d = D0;
-    const cw = W0 * .33; t.caja(cw, .3, D0 - .8, W0 / 2 - cw / 2, .1, D0 / 2 - (D0 - .8) / 2, t.a, .05); t.caja(cw - .02, .08, D0 - .8, W0 / 2 - cw / 2, .38, D0 / 2 - (D0 - .8) / 2, t.a, .035);
-  }),
+  chaise: D('Sofá chaise longue', 'Salón', [2.8, 1.6, .82], ['#a7a9a6', '#3b3027'], (t) => chaise(t, 1)),
+  chaiseI: D('Sofá chaise longue, al otro lado', 'Salón', [2.8, 1.6, .82], ['#a7a9a6', '#3b3027'], (t) => chaise(t, -1)),
   butaca: D('Butaca', 'Salón', [.8, .8, .8], ['#5f7f8c', '#6b4a2f'], (t) => asiento(t, 1)),
   puf: D('Puf', 'Salón', [.6, .6, .42], ['#c98f5a', '#444'], (t) => { const o = t.mete(new RoundedBoxGeometry(t.w, t.h, t.d, 4, Math.min(t.w, t.h, t.d) * .22), t.a, 0, t.h / 2, 0); return o; }),
   centro: D('Mesa de centro redonda', 'Salón', [.8, .8, .4], ['#b98a5b', '#2f3336'], (t) => mesa(t, true)),

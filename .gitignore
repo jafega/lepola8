@@ -1,4 +1,4 @@
 node_modules/
-.datos/
+.datos*/
 __pycache__/
 dist/

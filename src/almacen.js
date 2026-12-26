@@ -1,5 +1,6 @@
 // Dónde se guarda todo. En el servidor (compartido entre móvil y ordenador) o, en la página suelta, en el navegador.
 /* global SOLO_LOCAL */
+import { CASA } from './particular.js';
 export class Conflicto extends Error {}
 export class SinSesion extends Error {}
 const id = () => crypto.getRandomValues(new Uint32Array(3)).reduce((s, n) => s + n.toString(36), '').slice(0, 16);
@@ -34,7 +35,7 @@ function remoto() {
     async mueble(t) { const r = await pide('muebles/' + t); return r.status === 404 ? { estado: 'error', error: 'Se ha perdido la petición.' } : r.json(); },
     async subeArchivo(blob) { return (await (await pide('archivos', { method: 'POST', body: blob, headers: { 'Content-Type': 'application/octet-stream' } })).json()).id; },
     async archivo(a) {
-      const c = 'caches' in self ? await caches.open('lepola8-archivos').catch(() => null) : null, u = 'api/archivos/' + a;
+      const c = 'caches' in self ? await caches.open(CASA.id + '-archivos').catch(() => null) : null, u = 'api/archivos/' + a;
       const g = await c?.match(u); if (g) return g.blob();
       const r = await pide('archivos/' + a); if (!r.ok) throw new Error('No encuentro ese archivo.');
       c?.put(u, r.clone()).catch(() => {}); return r.blob();
@@ -43,7 +44,7 @@ function remoto() {
 }
 
 function local() {
-  const bd = new Promise((ok, mal) => { const r = indexedDB.open('lepola8', 1); r.onupgradeneeded = () => r.result.createObjectStore('k'); r.onsuccess = () => ok(r.result); r.onerror = () => mal(r.error); });
+  const bd = new Promise((ok, mal) => { const r = indexedDB.open(CASA.id, 1); r.onupgradeneeded = () => r.result.createObjectStore('k'); r.onsuccess = () => ok(r.result); r.onerror = () => mal(r.error); });
   const op = async (modo, f) => { const t = (await bd).transaction('k', modo), q = f(t.objectStore('k')); return new Promise((ok, mal) => { t.oncomplete = () => ok(q.result); t.onerror = () => mal(t.error); }); };
   const lee = async (n) => (await op('readonly', (s) => s.get(n))) ?? null;
   return {

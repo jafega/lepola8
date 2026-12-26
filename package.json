@@ -5,6 +5,7 @@
   "scripts": {
     "build": "node tools/build.mjs",
     "dev": "npm run build && LEPOLA_SIN_SESION=1 LEPOLA_DIR=.datos python3 server/lepola_server.py",
+    "dev:granada46": "npm run build && LEPOLA_BASE=/granada46 LEPOLA_PUBLICO=granada46/public LEPOLA_SIN_SESION=1 LEPOLA_DIR=.datos-granada46 python3 server/lepola_server.py",
     "test": "python3 -m unittest discover -s tests -v && node tests/navegador.mjs"
   },
   "dependencies": {

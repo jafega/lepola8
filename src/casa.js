@@ -5,6 +5,7 @@ import plano from './plano.json';
 import { SUELOS, PAREDES, TELAS, acabar, norma, uvMetros } from './acabados.js';
 import { crearFuera, OCRE, PIEDRA } from './fuera.js';
 import { terreno as alturaJardin } from './finca.js';
+import { CASA } from './particular.js';
 import { MAMPOSTERIA, geoPiedra, pintaPiedra, crearHogar, crearTejado } from './piedra.js';
 
 export { plano };
@@ -23,7 +24,7 @@ export const cotaEn = (pl, x, z) => { const r = plano.habitaciones.find((q) => q
 /** El techo de la primera sigue la pendiente del tejado: lo que sube sobre su suelo según la z. */
 const CU = plano.cubierta, CIMA = CU.alto; export const techoEn = (z) => CIMA - CU.cae * Math.abs(z - CU.z);
 /** Lo alto que está el techo sobre el suelo de esa planta en un punto; en la doble altura del salón es el de arriba. */
-export const altoEn = (pl, x, z) => pl === 'p' ? techoEn(z) : dentro(habs.vacio.contorno, x, z) ? COTA.p + techoEn(z) : plano.alto.b;
+export const altoEn = (pl, x, z) => pl === 'p' ? techoEn(z) : habs.vacio && dentro(habs.vacio.contorno, x, z) ? COTA.p + techoEn(z) : plano.alto.b;
 /** Hasta dónde llega una pared en un punto. */
 export const altoPared = (p, pl, z) => p.alto ?? (pl === 'p' ? techoEn(z) : plano.alto.b);
 export { OCRE };
@@ -107,11 +108,11 @@ export function crearCasa() {
   const relieves = [], panos = {}, suelos = {}, techos = {}, puertas = {}, plantas = {};
   const mat = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: .9, ...o });
   const comunes = {
-    fachada: mat(OCRE, { shadowSide: THREE.DoubleSide }), carpinteria: mat('#2f3336', { roughness: .5 }),
+    fachada: mat(OCRE, { shadowSide: THREE.DoubleSide }), carpinteria: mat(CASA.carpinteria, { roughness: .5 }),
     puertas: mat('#f1efea', { roughness: .6 }), escalera: mat('#c9a57b', { roughness: .7 }),
     corte: new THREE.MeshBasicMaterial({ color: '#3a3f47', side: THREE.DoubleSide }), jamba: { b: mat(BLANCO, { side: THREE.DoubleSide, clippingPlanes: [cortes.b] }), p: mat(BLANCO, { side: THREE.DoubleSide, clippingPlanes: [cortes.p] }) },
     vidrio: new THREE.MeshStandardMaterial({ color: '#bcd6e2', transparent: true, opacity: .22, roughness: .05, metalness: .1, depthWrite: false }),
-    pasamanos: mat('#2f3336', { roughness: .4 }), ladrillo: mat(LADRILLO.c, { clippingPlanes: [cortes.b] }), viga: mat(VIGA, { roughness: .6 }), negro: mat('#17130f', { clippingPlanes: [cortes.b] }),
+    pasamanos: mat('#2f3336', { roughness: .4 }), ladrillo: mat(LADRILLO.c, { clippingPlanes: [cortes.b] }), viga: mat(VIGA, { roughness: .6 }), negro: mat('#17130f', { clippingPlanes: [cortes.b] }), baranda: CASA.baranda && mat(CASA.baranda, { roughness: .5, clippingPlanes: [cortes.b] }),
   };
   const carp = { b: comunes.carpinteria, p: comunes.carpinteria.clone() }, pu = { b: comunes.puertas, p: comunes.puertas.clone() };
   const fa = { b: comunes.fachada, p: comunes.fachada.clone() }, vi = { b: comunes.vidrio, p: comunes.vidrio.clone() };
@@ -143,8 +144,8 @@ export function crearCasa() {
         suelos[h.id] = malla(geoPlana(h.contorno, .002, true), mat('#fff', { roughness: .75 }), gh, { pick: 'suelo', id: h.id, planta: pl });
       if (h.id !== 'escalera-b' && !h.fuera) {
         // el salón solo tiene techo bajo el despacho: el resto es doble altura
-        const zc = habs.vacio.contorno.reduce((a, c) => Math.min(a, c[1]), 99);
-        const c = h.id === 'salon' ? h.contorno.map(([x, z]) => [x, Math.min(z, zc)]) : h.contorno;
+        const zc = habs.vacio?.contorno.reduce((a, c) => Math.min(a, c[1]), 99);
+        const c = zc !== undefined && h.id === 'salon' ? h.contorno.map(([x, z]) => [x, Math.min(z, zc)]) : h.contorno;
         techos[h.id] = malla(pl === 'p' ? plegada(c, techoEn, false) : geoPlana(c, alto, false), mat('#fbfaf8', { shadowSide: THREE.DoubleSide }), G.techos, { pick: 'techo', id: h.id, planta: pl });
       }
       // canto del forjado donde se abre al vacío o a la escalera
@@ -153,17 +154,17 @@ export function crearCasa() {
     }
 
     for (const f of D.fachada) {
-      const bajo = pl === 'b' && f.n[0] === -1 && Math.max(f.a[0], f.b[0]) > -4.5;       // el muro bajo el rellano volado
+      const bajo = CASA.escalera && pl === 'b' && f.n[0] === -1 && Math.max(f.a[0], f.b[0]) > -4.5;       // el muro bajo el rellano volado
       if (bajo) {
         const [z0, z1] = [f.a[1], f.b[1]].sort((a, b) => a - b), c = .5;
         uvMetros(malla(quads([
           { p: [[f.a[0], 0, z0], [f.a[0], 0, z1], [f.a[0], 1.9, z1], [f.a[0], 1.9, z0]] },
           { p: [[f.a[0], 1.9, c], [f.a[0], 1.9, z1], [f.a[0], alto, z1], [f.a[0], alto, c]] }], [-1, 0, 0]), fa[pl], G.fachada, { pick: 'fachada', id: 'fachada', planta: pl }));
-      } else if (pl === 'b' && f.n[1] === 1 && Math.max(f.a[0], f.b[0]) < -4) {      // la trasera del garaje: por encima del rellano ya se ve desde dentro
+      } else if (CASA.escalera && pl === 'b' && f.n[1] === 1 && Math.max(f.a[0], f.b[0]) < -4) {      // la trasera del garaje: por encima del rellano ya se ve desde dentro
         malla(geoPano(f, f.y0, 1.9), fa[pl], G.fachada, { pick: 'fachada', id: 'fachada', planta: pl }); malla(geoPano(f, 1.9, alto), mat('#efece6', { shadowSide: THREE.DoubleSide, clippingPlanes: [cortes.b] }), G.fachada);
       } else malla(geoPano(f, f.y0, alto), fa[pl], G.fachada, { pick: 'fachada', id: 'fachada', planta: pl });
     }
-    if (pl === 'p') {                                                     // parte de abajo de lo que vuela
+    if (pl === 'p' && plano.vuelo) {                                      // parte de abajo de lo que vuela
       for (const [c, a] of plano.vuelo) malla(geoPlana(c, -plano.forjado, false, a), fa.p, G.fachada, { pick: 'fachada', id: 'fachada', planta: pl }, false);
       const dentroF = mat('#efece6', { clippingPlanes: [cortes.p] }); for (const [c, a] of plano.bajoForjado) malla(geoPlana(c, -plano.forjado, false, a), dentroF, G.fachada, {}, false);
     }
@@ -216,7 +217,7 @@ export function crearCasa() {
       const x = L / 2 - t / 2, v = malla(quads([{ p: [[-x, t / 2, z0], [x, t / 2, z0], [x, Hx(x) - t / 2, z0], [-x, Hx(-x) - t / 2, z0]] }], [0, 0, 1]), vi[pl], g, {}, false);
       if (h.balcon) {                                 // puerta acristalada con su barandilla por fuera
         for (const s of [-1, 1]) caja(.012, .13, .03, s * .045, 1.02, -.05, c, g, datos); const zb = E / 2 + .02;
-        for (const y of [.09, 1]) caja(L + .1, .035, .035, 0, y, zb, c, g, datos); const k = Math.round(L / .105); for (let i = 0; i <= k; i++) caja(.014, .9, .014, -L / 2 + L * i / k, .545, zb, c, g, datos);
+        const cb = comunes.baranda || c; for (const y of [.09, 1]) caja(L + .1, .035, .035, 0, y, zb, cb, g, datos); const k = Math.round(L / .105); for (let i = 0; i <= k; i++) caja(.014, .9, .014, -L / 2 + L * i / k, .545, zb, cb, g, datos);
       } v.material.side = THREE.DoubleSide;
     } else if (h.tipo === 'garaje') {
       const datos = { pick: 'puerta', id: 'puertas', planta: pl };
@@ -227,7 +228,12 @@ export function crearCasa() {
       caja(L - .006, m, E + .016, 0, H - m / 2 - .003, 0, pu[pl], g, datos);
       const hoja = new THREE.Group(), lw = L - 2 * m - .01; g.add(hoja);
       const bis = h.bisagra;                                              // -1 menor, +1 mayor en el eje del muro
-      const panel = caja(lw, H - m - .01, .04, 0, (H - m) / 2, 0, pu[pl], hoja, datos);
+      const panel = h.vidriera ? new THREE.Group() : caja(lw, H - m - .01, .04, 0, (H - m) / 2, 0, pu[pl], hoja, datos);
+      if (h.vidriera) {                               // puerta con cuatro cristales al ácido
+        hoja.add(panel); const a = H - m - .01, b = .15, y0 = .2, k = (a - y0 - .13) / 4, vb = mat('#dfe6e6', { transparent: true, opacity: .72, roughness: .5, clippingPlanes: [cortes[pl]] });
+        for (const s of [-1, 1]) caja(b, a, .04, s * (lw - b) / 2, a / 2 + .005, 0, pu[pl], panel, datos); caja(lw - 2 * b, y0, .04, 0, y0 / 2 + .005, 0, pu[pl], panel, datos); caja(lw - 2 * b, .13, .04, 0, a - .06, 0, pu[pl], panel, datos);
+        for (let i = 0; i < 4; i++) { if (i) caja(lw - 2 * b, .05, .04, 0, y0 + k * i, 0, pu[pl], panel, datos); caja(lw - 2 * b, k, .012, 0, y0 + k * (i + .5), 0, vb, panel, datos); }
+      }
       const tir = [-1, 1].map((s) => caja(.12, .02, .03, 0, 1, s * .045, carp[pl], hoja, datos));
       puertas[h.id] = (abierta) => {
         if (h.tipo === 'corredera') {
@@ -263,11 +269,11 @@ export function crearCasa() {
   const de = { pick: 'escalera', id: 'escalera', planta: 'b' }, r = COTA.p / 17;
   const X = (p) => (p - 430) / 68.75, Z = (p) => (p - 600) / 68.75;
   const hx = (X(381.7) - X(155.6)) / 11, zA = [Z(572.8), Z(629.1)], zB = [Z(497.3), Z(557)], ancho = (z) => z[1] - z[0], med = (z) => (z[0] + z[1]) / 2;
-  for (let i = 1; i <= 11; i++) caja(hx + .02, .2, ancho(zA), X(381.7) - hx * (i - .5), r * i - .1, med(zA), comunes.escalera, esc, de);
+  if (CASA.escalera) for (let i = 1; i <= 11; i++) caja(hx + .02, .2, ancho(zA), X(381.7) - hx * (i - .5), r * i - .1, med(zA), comunes.escalera, esc, de);
   const xr = [X(87.2), X(155.6)], zr = [Z(491.8), Z(629.1)];
-  caja(xr[1] - xr[0], .15, ancho(zr), (xr[0] + xr[1]) / 2, r * 12 - .075, med(zr), comunes.escalera, esc, de);
+  if (CASA.escalera) caja(xr[1] - xr[0], .15, ancho(zr), (xr[0] + xr[1]) / 2, r * 12 - .075, med(zr), comunes.escalera, esc, de);
   const hx2 = (X(241) - X(155.6)) / 4;
-  for (let i = 1; i <= 4; i++) caja(hx2 + .02, .2, ancho(zB), X(155.6) + hx2 * (i - .5), r * (12 + i) - .1, med(zB), comunes.escalera, esc, de);
+  if (CASA.escalera) for (let i = 1; i <= 4; i++) caja(hx2 + .02, .2, ancho(zB), X(155.6) + hx2 * (i - .5), r * (12 + i) - .1, med(zB), comunes.escalera, esc, de);
 
   // ---- barandillas de vidrio ----
   const bar = new THREE.Group(); plantas.p.raiz.add(bar);
@@ -277,31 +283,31 @@ export function crearCasa() {
     caja(L, .04, .05, 0, 1, 0, comunes.pasamanos, g, { pick: 'carpinteria', id: 'carpinteria', planta: 'p' });
     caja(L, .05, .04, 0, .025, 0, comunes.pasamanos, g);
   };
-  const e = habs['escalera-p'].contorno, zD = Math.max(...e.map((c) => c[1])), xD = Math.max(...e.map((c) => c[0])), zm = -.583, xF = Math.min(...habs.vacio.contorno.map((c) => c[0]));
-  baranda(X(155.6), zm, xD, zm); baranda(xD, zm, xD, zD); baranda(xF, zD, xD, zD);
+  if (CASA.escalera) { const e = habs['escalera-p'].contorno, zD = Math.max(...e.map((c) => c[1])), xD = Math.max(...e.map((c) => c[0])), zm = -.583, xF = Math.min(...habs.vacio.contorno.map((c) => c[0]));
+  baranda(X(155.6), zm, xD, zm); baranda(xD, zm, xD, zD); baranda(xF, zD, xD, zD); }
 
   // ---- murete opaco entre el despacho y el vacío del salón: bajo o hasta el techo ----
-  const MU = plano.murete, muro = new THREE.Group(), murete = { alto: null }; muro.userData.habs = ['despacho', 'vacio', 'salon']; plantas.p.raiz.add(muro); muro.position.set((MU.a[0] + MU.b[0]) / 2, 0, (MU.a[1] + MU.b[1]) / 2);
+  const MU = plano.murete || { a: [0, 0], b: [0, 0], alto: 0 }, muro = new THREE.Group(), murete = { alto: null }; muro.userData.habs = ['despacho', 'vacio', 'salon']; plantas.p.raiz.add(muro); muro.position.set((MU.a[0] + MU.b[0]) / 2, 0, (MU.a[1] + MU.b[1]) / 2);
   const tapa = new THREE.Mesh(new THREE.PlaneGeometry(MU.b[0] - MU.a[0], MU.b[1] - MU.a[1]).rotateX(-Math.PI / 2), comunes.jamba.p), base = tapa.clone(), corteM = tapa.clone(); base.rotation.x = Math.PI; base.position.y = -plano.forjado; corteM.material = comunes.corte; tapa.receiveShadow = true; muro.add(tapa, base, corteM);
   const ALTO_MURO = techoEn((MU.a[1] + MU.b[1]) / 2) + .012, cortaMuro = () => { const h = alturas.p, a = murete.alto; corteM.visible = h < a || a >= ALTO_MURO; corteM.position.y = Math.min(h, a) + .004; tapa.visible = !corteM.visible; tapa.position.y = a; };
-  const alzaMuro = (entero) => {
+  const alzaMuro = (entero) => { if (!plano.murete) return;
     const a = entero ? ALTO_MURO : MU.alto; if (murete.alto === a) return; murete.alto = a;
     for (const r of plano.habitaciones) for (const p of r.panos) if (p.murete) { p.alto = a; panos[p.id].geometry.dispose(); panos[p.id].geometry = geoPano(p, p.y0, a); }
     cortaMuro();
   };
 
   // ---- la chimenea del salón y la repisa del rellano de la escalera: son de la casa, no muebles ----
-  plantas.p.habs.vacio.add(plantas.b.vacio); plantas.b.vacio.position.y = -COTA.p; plantas.b.habs.salon.add(crearHogar(comunes.ladrillo, comunes.viga, comunes.negro));
+  if (plano.chimenea) { plantas.p.habs.vacio.add(plantas.b.vacio); plantas.b.vacio.position.y = -COTA.p; plantas.b.habs.salon.add(crearHogar(comunes.ladrillo, comunes.viga, comunes.negro));
   { const g = plantas.p.habs['escalera-p'], [a, b] = ['escalera-p-0', 'escalera-p-1'].map((i) => panos[i].material), viga = comunes.vigaP = comunes.viga.clone(), de2 = (id) => ({ pick: 'pared', id, planta: 'p' }), dv = { pick: 'viga', id: 'viga', planta: 'p' }; viga.clippingPlanes = [cortes.p];
     const x0 = X(87.2) - .01, zs = habs['escalera-p'].contorno.map((c) => c[1]), z0 = Math.min(...zs), z1 = .423, suelo = r * 12 - COTA.p, alto = .98, f = .2, x1 = X(155.6);
     caja(f, alto, z1 - z0, x0 + f / 2, suelo + alto / 2, (z0 + z1) / 2, a, g, de2('escalera-p-0')); caja(x1 - x0 - f, alto, .13, (x0 + f + x1) / 2, suelo + alto / 2, z1 - .065, b, g, de2('escalera-p-1'));
-    caja(f + .025, .04, z1 - z0, x0 + (f + .025) / 2, suelo + alto + .02, (z0 + z1) / 2, viga, g, dv); caja(x1 - x0 - f, .04, .155, (x0 + f + x1) / 2, suelo + alto + .02, z1 - .0775, viga, g, dv); }
+    caja(f + .025, .04, z1 - z0, x0 + (f + .025) / 2, suelo + alto + .02, (z0 + z1) / 2, viga, g, dv); caja(x1 - x0 - f, .04, .155, (x0 + f + x1) / 2, suelo + alto + .02, z1 - .0775, viga, g, dv); } }
   comunes.viga.clippingPlanes = [cortes.b];
 
   // ---- terreno ----
   const terreno = new THREE.Mesh(new THREE.CircleGeometry(120, 64), mat('#dfe4e2', { roughness: 1 }));
   terreno.rotation.x = -Math.PI / 2; terreno.position.y = -.03; terreno.receiveShadow = true; raiz.add(terreno);
-  const sueloJardin = mat('#fff', { roughness: .95 }), fuera = crearFuera(fa.b, sueloJardin, plegada); raiz.add(fuera.g); suelos.jardin = fuera.jardin; Object.assign(fuera.jardin.userData, { pick: 'suelo', id: 'jardin', planta: 'b' }); plantas.b.habs.jardin.add(fuera.jardin); fuera.jardin.position.y = -cota(habs.jardin);
+  const sueloJardin = mat('#fff', { roughness: .95 }), fuera = crearFuera(fa.b, sueloJardin, plegada); raiz.add(fuera.g); if (fuera.jardin) { suelos.jardin = fuera.jardin; Object.assign(fuera.jardin.userData, { pick: 'suelo', id: 'jardin', planta: 'b' }); plantas.b.habs.jardin.add(fuera.jardin); fuera.jardin.position.y = -cota(habs.jardin); }
 
   // ---- aplicar colores ----
   return {
@@ -312,9 +318,9 @@ export function crearCasa() {
       for (const [id, o] of Object.entries(suelos)) { acabar(o.material, e2.suelos[id] || sueloInicial(id), SUELOS); }
       for (const [id, o] of Object.entries(techos)) acabar(o.material, e2.techos[id], PAREDES, '#fbfaf8');
       const k = e2.comunes; alzaMuro(k.murete === 'alto');
-      for (const pl of 'bp') { acabar(fa[pl], k.fachada, PAREDES, OCRE); carp[pl].color.set(k.carpinteria || '#2f3336'); acabar(pu[pl], k.puertas, TELAS, '#f1efea'); }
-      acabar(comunes.ladrillo, k.ladrillo, PAREDES, LADRILLO); acabar(comunes.viga, k.viga, TELAS, VIGA); acabar(comunes.vigaP, k.viga, TELAS, VIGA); fuera.arboles.visible = fuera.setos.visible = true; if (k.plantas === 'no') fuera.arboles.visible = false; if (k.setos === 'no') fuera.setos.visible = false; fuera.curvas.visible = !!k.curvas;
-      comunes.pasamanos.color.set(k.carpinteria || '#2f3336'); acabar(comunes.escalera, k.escalera, SUELOS, '#c9a57b');
+      for (const pl of 'bp') { acabar(fa[pl], k.fachada, PAREDES, OCRE); carp[pl].color.set(k.carpinteria || CASA.carpinteria); acabar(pu[pl], k.puertas, TELAS, '#f1efea'); }
+      acabar(comunes.ladrillo, k.ladrillo, PAREDES, LADRILLO); acabar(comunes.viga, k.viga, TELAS, VIGA); if (comunes.vigaP) acabar(comunes.vigaP, k.viga, TELAS, VIGA); if (fuera.arboles) { fuera.arboles.visible = fuera.setos.visible = true; if (k.plantas === 'no') fuera.arboles.visible = false; if (k.setos === 'no') fuera.setos.visible = false; fuera.curvas.visible = !!k.curvas; }
+      comunes.pasamanos.color.set(k.carpinteria || CASA.carpinteria); acabar(comunes.escalera, k.escalera, SUELOS, '#c9a57b');
       for (const [id, f] of Object.entries(puertas)) f(!e2.cerradas.includes(id));
     },
     altura(pl, h) {                                 // corta las paredes de una planta a h metros
@@ -338,6 +344,7 @@ export function crearCasa() {
       esc.visible = !id; muro.visible = !id || id === 'despacho'; for (const b of bar.children) b.visible = !id || aBorde(habs[id].contorno, b.position.x, b.position.z) < .2;
     },
     alrededor(si, { andando = false, solo = false } = {}) {      // lo de fuera; sus paredes taparían la casa desde el jardín: solo paseando, con la casa entera o viendo la terraza sola
+      if (!fuera.jardin) { fuera.g.visible = andando; terreno.visible = !andando; return; }      // un piso: la calle solo se ve paseando
       const jardin = solo === 'jardin'; if (jardin) solo = false; fuera.g.visible = si; fuera.zocalo(plantas.b.fachada.visible, solo); fuera.entorno.visible = andando; fuera.tejado.visible = andando || jardin; fuera.maqueta.visible = !andando; terreno.visible = !andando; terreno.position.y = si ? fuera.fondo : -.03;
       for (const o of fuera.lados) o.visible = andando || !solo && plantas.b.fachada.visible;
       for (const r of plano.habitaciones) if (r.fuera) { if (!si) plantas.b.habs[r.id].visible = false; for (const p of r.panos) panos[p.id].visible = solo || plantas.b.fachada.visible; }
@@ -352,5 +359,4 @@ export function crearCasa() {
 
 const LADRILLO = { t: 'ladrillo', c: '#e0cfb6', p: { w: 24, h: 6, jm: 8, jc: '#b9ac99' } }, VIGA = '#5a3a28'; export { LADRILLO, VIGA };
 const FUERA = { jardin: { t: 'cesped', c: SUELOS.cesped.color }, porche: { t: 'baldosa', c: '#b3603d', p: { w: 25, h: 25, jm: 6, jc: '#8d6a55' } }, terraza: { t: 'arido', c: SUELOS.arido.color } };
-const HUMEDAS = { cocina: 'baldosa', aseo: 'baldosa', bano1: 'baldosa', bano2: 'baldosa', garaje: 'liso' };
-export function sueloInicial(id) { if (FUERA[id]) return structuredClone(FUERA[id]); const t = HUMEDAS[id] || 'madera'; return { t, c: SUELOS[t].color }; }
+export function sueloInicial(id) { if (FUERA[id]) return structuredClone(FUERA[id]); if (CASA.suelos[id]) return structuredClone(CASA.suelos[id]); const t = CASA.humedas[id] || 'madera'; return { t, c: SUELOS[t].color }; }

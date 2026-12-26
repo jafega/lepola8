@@ -7,6 +7,8 @@ Servidor de la casa 3D: https://robbiethebot.me/lepola8/ (detrás de Caddy), en 
   Sin sesión solo se ve la pantalla del código.
 - Lee páginas de tiendas (tienda.py) y pide muebles 3D al Claude de Robbie a través de un buzón (claude.py).
 
+El mismo programa sirve otras casas: LEPOLA_BASE (/granada46), LEPOLA_PORT, LEPOLA_PUBLICO, LEPOLA_DIR y LEPOLA_CLAVE.
+
 Solo librería estándar.
 """
 import hashlib
@@ -28,7 +30,9 @@ import tienda
 
 HOST = os.environ.get("LEPOLA_HOST", "127.0.0.1")
 PORT = int(os.environ.get("LEPOLA_PORT", "8900"))
-BASE = "/lepola8"
+BASE = os.environ.get("LEPOLA_BASE", "/lepola8")                   # cada casa, en su dirección: un proceso y unos datos por casa
+if not re.fullmatch(r"/[a-z0-9]{1,40}", BASE):
+    raise SystemExit("LEPOLA_BASE no válida")
 PUBLICO = Path(os.environ.get("LEPOLA_PUBLICO", Path(__file__).resolve().parent.parent / "public"))
 DIR = Path(os.environ.get("LEPOLA_DIR", "/var/lib/robbie-lepola8"))
 SESION_URL = os.environ.get("LEPOLA_SESION_URL", "http://127.0.0.1:8700/api/sesion")
@@ -45,7 +49,7 @@ ABIERTOS = {"login.html", "login.js", "app.css", "icono.svg", "manifest.json"}
 LOCK = threading.Lock()
 SESIONES: dict[str, float] = {}                                    # huella de la cookie -> válida hasta
 CLAVE = os.environ.get("LEPOLA_CLAVE", "")                         # código propio de la casa; vacío: solo el de Robbie
-COOKIE_CASA = "lepola8"                                            # con Path=/lepola8: no abre nada más de la web
+COOKIE_CASA = BASE[1:]                                             # con Path=/lepola8: no abre nada más de la web
 DURA_CASA = 30 * 86400
 CASA: dict[str, float] | None = None                               # huella del token -> válida hasta (DIR/sesiones.json)
 FALLOS: dict[str, list[float]] = {}                                # ip -> códigos incorrectos en los últimos 10 min

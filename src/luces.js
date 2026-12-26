@@ -1,9 +1,10 @@
 // La casa de noche: qué luces hay y cómo alumbran en la vista rápida. Cada luz solo llega a su estancia (un mapa dice
 // de qué estancia es cada punto), así no atraviesa paredes ni suelos sin tener que calcular sombras de todas.
 import * as THREE from 'three';
+import { CASA } from './particular.js';
 import { plano, habs, COTA, dentro, aBorde, altoEn, enCasa } from './casa.js';
 
-const MAX = 40, UNE = { vacio: 'salon', despacho: 'distribuidor', 'escalera-p': 'distribuidor', 'escalera-b': 'hall', terraza: 'porche' };      // las que están abiertas entre sí
+const MAX = 40, UNE = CASA.unidas;      // las que están abiertas entre sí
 const NUM = {}; for (const r of plano.habitaciones) if (!UNE[r.id]) NUM[r.id] = Object.keys(NUM).length + 1;
 export const grupo = (id) => UNE[id] || id;
 const CALIDA = new THREE.Color('#ffe6c8'), X0 = -11, Z0 = -21.4, ANCHO = 39, LARGO = 46.4, PASO = .1;

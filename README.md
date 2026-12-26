@@ -1,4 +1,4 @@
-# Lepola 8
+# Lepola 8 y Granada 46
 
 La casa en 3D para decidir colores y muebles: pintar cada pared, cambiar suelos, poner patrones y baldosas propios con sus juntas, empapelar una pared (con palabras o con una imagen), colocar muebles del catálogo o los que traigas (enlace de la tienda, foto o modelo 3D), ver y cambiar una sola habitación, guardar versiones y vaciarla para empezar otra vez.
 
@@ -22,8 +22,21 @@ La casa en 3D para decidir colores y muebles: pintar cada pared, cambiar suelos,
 - `npm run dev`: abre la casa en local sin código de acceso. `npm test`: pruebas del servidor y de navegador.
 - `dist/lepola8.html`: la misma web en un solo fichero, que guarda en el navegador. No se sube.
 
-Se publica en `/lepola8/`, detrás del mismo código de acceso que el resto del dominio. La instalación está en el repo del servidor.
+Se publica en `/lepola8/`, con su propio código de acceso. La instalación está en el repo del servidor.
 
-## Lo que el plano no dice y se ha supuesto
+## Granada 46, la segunda casa
+
+La misma aplicación con otro plano: un piso de una planta, en `/granada46/`, con sus propios datos y su propio código. Lo que se mejora en la aplicación llega a las dos.
+
+- `src/particular.js` dice lo que es propio de cada casa (nombre, colores, muebles de serie, por dónde empieza el paseo). Al construir, lo que haya en `src/granada46/` sustituye a lo de `src/`.
+- `npm run build` hace las dos: `public/` y `granada46/public/`.
+- `tools/plano_granada46.py` genera `src/granada46/plano.json`.
+- El servidor es el mismo programa, en otro proceso: `LEPOLA_BASE`, `LEPOLA_PORT`, `LEPOLA_PUBLICO`, `LEPOLA_DIR` y `LEPOLA_CLAVE`.
+- `npm run dev:granada46`: la abre en local.
+- El baño de la entrada no está como en el plano, sino como se quiere: puerta corredera desde el pasillo de entrada, la del salón cerrada y la ducha al fondo, bajo la ventana. La hoja (71 cm) cabe por 1 cm entre el hueco y el marco de la cocina: hay que medirlo.
+- Supuesto: techos a 2,90 m, puertas a 2,05 m, balcones a 2,15 m, alturas de las ventanas, y que las dos ventanas de la habitación principal son balcones (en el vídeo las tapan las cortinas). No están los falsos techos ni los cajones de persiana. La calle y el patio son inventados.
+
+
+## Lo que el plano de Lepola 8 no dice y se ha supuesto
 
 Alturas de alféizares y dinteles de las ventanas, grosor del forjado (30 cm), número de peldaños y tipo de barandilla. El muro entre el despacho y el vacío del salón es opaco y se supone de 1 m (en el plano va dibujado en hueco); en la web se puede subir hasta el techo. Las ventanas se ajustan en `HUECOS`, dentro de `tools/plano.py`.

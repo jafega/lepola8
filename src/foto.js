@@ -66,7 +66,7 @@ let elCielo; function cielo() {                       // cielo, sol, arbolado y 
 }
 
 const marron = (c) => { const h = c.getHSL({}, THREE.SRGBColorSpace); return h.h > .035 && h.h < .14 && h.s > .17 && h.l > .12 && h.l < .82; };
-const BLANDOS = new Set(['sofa2', 'sofa3', 'chaise', 'butaca', 'puf', 'cama', 'cama1', 'alfombra', 'cortina', 'oficina']);
+const BLANDOS = new Set(['sofa2', 'sofa3', 'chaise', 'chaiseI', 'butaca', 'puf', 'cama', 'cama1', 'alfombra', 'cortina', 'oficina']);
 function enMetros(g, M, veta) {                       // coordenadas de textura en metros, con la veta a lo largo de la pieza
   g.computeBoundingBox(); const s = new THREE.Vector3().setFromMatrixScale(M), t = g.boundingBox.getSize(new THREE.Vector3()).multiply(s), P = g.attributes.position, N = g.attributes.normal, uv = new Float32Array(P.count * 2), e = [s.x, s.y, s.z], T = [t.x, t.y, t.z];
   for (let i = 0; i < P.count; i++) { const p = [P.getX(i), P.getY(i), P.getZ(i)].map((q, k) => q * e[k]), n = [N.getX(i), N.getY(i), N.getZ(i)].map(Math.abs), k = n[1] >= n[0] && n[1] >= n[2] ? 1 : n[0] > n[2] ? 0 : 2; let [a, b] = [0, 1, 2].filter((q) => q !== k); if (veta && T[b] > T[a]) [a, b] = [b, a]; uv[i * 2] = p[a]; uv[i * 2 + 1] = p[b]; }

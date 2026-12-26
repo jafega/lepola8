@@ -13,14 +13,14 @@ const PARTES = [];
 // un cambio cualquiera, para que quede algo guardado
 const toque = async (p, guardado) => { await p.click('.poner:has-text("Butaca")'); await p.keyboard.press('Escape'); await guardado(p); };
 
-async function bloque(prueba, conTienda = false) {                       // cada bloque, con su servidor y sus datos
+async function bloque(prueba, conTienda = false, env = {}) {                       // cada bloque, con su servidor y sus datos
 const dir = await mkdtemp(join(tmpdir(), 'lepola-')), raiz = new URL('..', import.meta.url).pathname;
 const buzon = join(dir, 'buzon'); if (conTienda) for (const d of ['peticiones', 'respuestas']) await mkdir(join(buzon, d), { recursive: true });
 if (conTienda) await writeFile(join(dir, 'foto.png'), Buffer.from(await conTienda(), 'base64'));
-const srv = spawn('python3', ['-u', conTienda ? 'tests/tienda_falsa.py' : 'server/lepola_server.py'], { cwd: raiz, env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1', LEPOLA_BUZON: buzon, LEPOLA_SIN_SESION: '1', LEPOLA_DIR: dir, LEPOLA_PORT: '0' } });
+const srv = spawn('python3', ['-u', conTienda ? 'tests/tienda_falsa.py' : 'server/lepola_server.py'], { cwd: raiz, env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1', LEPOLA_BUZON: buzon, LEPOLA_SIN_SESION: '1', LEPOLA_DIR: dir, LEPOLA_PORT: '0', ...env } });
 const url = await new Promise((ok, mal) => { srv.stdout.once('data', (d) => ok(String(d).trim())); srv.once('exit', mal); });
 const errores = [];
-const abre = async ({ conFoto, ...o } = {}) => { const c = await nav.newContext({ viewport: { width: 1360, height: 850 }, ...o }), p = await c.newPage(); if (!conFoto) await p.addInitScript(() => localStorage.setItem('lepola-foto', 'no')); p.setDefaultTimeout(20000); p.on('pageerror', (e) => errores.push(e.message)); p.on('console', (m) => { if (m.type() === 'error' && !/400|404|409/.test(m.text())) errores.push(m.text()); }); await p.goto(url); await p.waitForSelector('#lista img', { state: 'attached' }); return p; };
+const abre = async ({ conFoto, ...o } = {}) => { const c = await nav.newContext({ viewport: { width: 1360, height: 850 }, ...o }), p = await c.newPage(); if (!conFoto) await p.addInitScript(() => { localStorage.setItem('lepola-foto', 'no'); localStorage.setItem('granada46-foto', 'no'); }); p.setDefaultTimeout(20000); p.on('pageerror', (e) => errores.push(e.message)); p.on('console', (m) => { if (m.type() === 'error' && !/400|404|409/.test(m.text())) errores.push(m.text()); }); await p.goto(url); await p.waitForSelector('#lista img', { state: 'attached' }); return p; };
 const foto = async (p, n) => { if (process.env.CAPTURAS) { await p.waitForTimeout(400); await p.screenshot({ path: join(process.env.CAPTURAS, n + '.png') }); } };
 const guardado = async (p) => { await p.waitForTimeout(150); await p.waitForFunction(() => document.querySelector('#guardado').textContent === 'Guardado'); };
 const doc = async () => (await (await fetch(url + 'api/doc/actual')).json()).datos.estado;
@@ -288,6 +288,19 @@ const TIENDA = async ({ dir, url, abre, foto, guardado, doc }) => {
   await p.keyboard.press('Escape'); await p.setInputFiles('#fichero', join(dir, 'foto.png')); await p.waitForSelector('.previa canvas'); await p.click('dialog button:text-is("Que lo construya Claude")'); await p.waitForSelector('dialog', { state: 'hidden' }); await guardado(p); await p.close();
   const q = await abre(); await q.waitForFunction(() => /Claude ha terminado/.test(document.querySelector('#aviso').textContent)); await guardado(q); assert.equal((await doc()).items.at(-1).modo, 'modelo'); paso('lo termina aunque se cierre la página');
 };
+const GRANADA = async ({ dir, url, abre, foto, guardado, doc }) => {      // la otra casa: un piso, con la misma aplicación
+  let e; const p = await abre(), habs = () => p.$$eval('#habitacion option', (o) => o.map((x) => x.textContent)); assert.match(url, /\/granada46\/$/); await foto(p, 'granada');
+  assert.equal(await p.title(), 'Granada 46'); assert.equal(await p.locator('#plantas').count(), 0); assert.equal(await p.locator('#grupos button:text-is("Jardín")').count(), 0);
+  assert.deepEqual(await habs(), ['Toda la casa', 'Habitación 1', 'Habitación principal', 'Baño principal', 'Habitación 3', 'Pasillo', 'Salón comedor', 'Entrada', 'Baño de la entrada', 'Cocina']); paso('granada46: abre con sus habitaciones y sin plantas');
+  await toque(p, guardado); e = await doc(); assert.ok(e.items.some((i) => i.tipo === 'chaiseI')); assert.ok(Object.values(e.paredes).some((w) => w.c === '#b3142c')); const roja = Object.values(e.paredes).filter((w) => w.c === '#b3142c').length;
+  // cambiar el suelo de una sola habitación
+  await p.selectOption('#habitacion', 'pasillo'); await p.waitForTimeout(500); const [x, y] = await p.evaluate(() => { const r = document.querySelector('#rotulos div:not([hidden])').getBoundingClientRect(); return [r.left + r.width / 2, r.bottom + 14]; }); await p.mouse.click(x, y); await p.waitForSelector('#ficha:not([hidden])');
+  assert.match(await p.textContent('#ficha h2'), /Pasillo/); assert.equal(await p.locator('#ficha button:text-is("Planta")').count(), 0); await p.click('#ficha [title="Salvia"]'); await guardado(p);
+  e = await doc(); assert.deepEqual(Object.keys(e.suelos), ['pasillo']); assert.equal(Object.values(e.paredes).filter((w) => w.c === '#b3142c').length, roja); await foto(p, 'granada-pasillo'); paso('granada46: cambiar una habitación sin tocar el resto');
+  await p.keyboard.press('Escape'); await p.selectOption('#habitacion', ''); await p.click('#pasear'); await p.waitForTimeout(400); await p.keyboard.down('w'); await p.waitForTimeout(2500); await p.keyboard.up('w'); await foto(p, 'granada-paseo'); await p.click('#deNoche'); await foto(p, 'granada-noche'); await p.click('#deNoche'); await p.click('#pasear'); paso('granada46: pasear, de día y de noche');
+  await p.click('#vaciar'); await p.click('dialog button:has-text("Quitar los muebles y los colores")'); await guardado(p); e = await doc(); assert.ok(e.items.length && e.items.every((i) => i.obra)); assert.deepEqual(e.paredes, {});
+  await p.click('#versiones'); await p.click('dialog .linea:has-text("Como está ahora") button'); await guardado(p); e = await doc(); assert.ok(e.items.some((i) => i.tipo === 'chaiseI')); paso('granada46: vaciar y volver a como está ahora');
+};
 const sofa = async () => { const p = await nav.newPage(), b = await p.evaluate(() => { const c = document.createElement('canvas'); c.width = 300; c.height = 300; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, 300, 300); x.fillStyle = '#7a5c8f'; x.fillRect(60, 40, 180, 200); return c.toDataURL().split(',')[1]; }); await p.close(); return b; };
 
 const PAPEL = async ({ dir, url, abre, foto, guardado, doc }) => {
@@ -304,7 +317,7 @@ const PAPEL = async ({ dir, url, abre, foto, guardado, doc }) => {
   const v = e.p.img; e = await la(); assert.deepEqual([e.t, e.p.w, e.p.jm, e.p.papel], ['mia', 53, 0, 1]); assert.notEqual(e.p.img, v); paso('papel pintado con una imagen');
 };
 // de pocos en pocos: cada página dibuja en 3D sin tarjeta gráfica y todas a la vez se quedan sin tiempo. SOLO=7 lanza un bloque
-const cola = [...PARTES.map((f) => () => bloque(f)), () => bloque(TIENDA, sofa), () => bloque(PAPEL, sofa)].filter((_, i) => !process.env.SOLO || process.env.SOLO.split(',').includes(String(i))), r = [];
+const cola = [...PARTES.map((f) => () => bloque(f)), () => bloque(TIENDA, sofa), () => bloque(PAPEL, sofa), () => bloque(GRANADA, false, { LEPOLA_BASE: '/granada46', LEPOLA_PUBLICO: 'granada46/public' })].filter((_, i) => !process.env.SOLO || process.env.SOLO.split(',').includes(String(i))), r = [];
 await Promise.all(Array.from({ length: Math.max(2, cpus().length) }, async () => { while (cola.length) r.push(...await Promise.allSettled([cola.shift()()])); }));
 if (!process.env.SOLO || process.env.SOLO.split(',').includes('foto')) r.push(...await Promise.allSettled([bloque(FOTO)]));     // la foto usa todo el procesador: va sola
 await nav.close();

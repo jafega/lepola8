@@ -2,6 +2,7 @@
 import importlib.util
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import threading
@@ -234,6 +235,38 @@ class Pruebas(unittest.TestCase):
     def test_entrada_solo_habla_con_la_casa(self):
         h = self.pide("", token=None)[2]
         self.assertIn(f"connect-src https://{self.host}/lepola8/api/entrar;", h["Content-Security-Policy"])
+
+
+class OtraCasa(unittest.TestCase):
+    """La segunda casa: misma aplicación, otra dirección, otros datos y otro código."""
+    def test_va_por_su_cuenta(self):
+        raiz = Path(__file__).parent.parent
+        with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
+            ps, urls = [], []
+            try:
+                for base, d, clave, pub in (("/lepola8", a, "1111", "public"), ("/granada46", b, "2222", "granada46/public")):
+                    e = {k: v for k, v in os.environ.items() if not k.startswith("LEPOLA_")}
+                    ps.append(subprocess.Popen([sys.executable, "-u", str(raiz / "server/lepola_server.py")], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+                                               env={**e, "LEPOLA_BASE": base, "LEPOLA_DIR": d, "LEPOLA_CLAVE": clave, "LEPOLA_PUBLICO": str(raiz / pub), "LEPOLA_PORT": "0", "LEPOLA_SESION_URL": "http://127.0.0.1:9/"}))
+                    urls.append(ps[-1].stdout.readline().strip())
+                lep, gra = urls
+
+                def pide(url, cookie="", cuerpo=None, metodo="GET"):
+                    r = urllib.request.Request(url, data=cuerpo, method=metodo, headers={"X-Lepola": "1", "Origin": "https://" + url.split("/")[2], "Cookie": cookie})
+                    try:
+                        with urllib.request.urlopen(r) as x: return x.status, x.read().decode(), x.headers
+                    except urllib.error.HTTPError as x: return x.code, x.read().decode(), x.headers
+                self.assertTrue(gra.endswith("/granada46/")); c, t, h = pide(gra)
+                self.assertIn("<h1>Granada 46</h1>", t); self.assertNotIn("Lepola", t); self.assertIn("/granada46/api/entrar;", h["Content-Security-Policy"])
+                self.assertEqual(pide(gra + "app.js")[0], 401); self.assertEqual(pide(gra.replace("/granada46/", "/lepola8/"))[0], 404)
+                entra = lambda u, k: pide(u + "api/entrar", cuerpo=json.dumps({"clave": k}).encode(), metodo="POST")
+                self.assertEqual(entra(gra, "1111")[0], 401); self.assertEqual(entra(lep, "2222")[0], 401)      # el código de una no abre la otra
+                galleta = entra(gra, "2222")[2]["Set-Cookie"]; self.assertTrue(galleta.startswith("granada46=")); self.assertIn("Path=/granada46;", galleta); valor = galleta.split(";")[0]
+                self.assertEqual(pide(gra + "api/doc/actual", valor, b'{"estado":1}', "PUT")[0], 200); self.assertEqual(pide(gra + "api/doc/actual", valor)[0], 200)
+                self.assertEqual(pide(lep + "api/doc/actual", valor)[0], 401); self.assertEqual(pide(lep + "api/doc/actual", valor.replace("granada46=", "lepola8="))[0], 401)
+                self.assertFalse((Path(a) / "docs/actual.json").exists()); self.assertTrue((Path(b) / "docs/actual.json").exists())
+            finally:
+                for p in ps: p.kill(); p.wait(); p.stdout.close()
 
 
 if __name__ == "__main__":
