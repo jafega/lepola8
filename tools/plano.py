@@ -14,7 +14,12 @@ from shapely.ops import unary_union
 S = 68.75                 # puntos por metro (comprobado con las cotas: 5,42 / 4,87 / 4,13 / 4,91 m)
 OX, OY = 430.0, 600.0     # origen
 DY1 = 26.0                # la planta primera está dibujada 26 pt más abajo que la baja
-ALTO = {"b": 2.62, "p": 2.90}
+ALTO = {"b": 2.62, "p": 3.73}      # en la primera, el punto más alto (la cumbrera)
+# El tejado a dos aguas: por dónde va la cumbrera (z), lo que sube sobre el suelo de la primera y lo que baja por metro. No está en
+# los planos: sale de ajustar la cámara de un vídeo de la casa a las medidas del plano, y de las paredes interiores.
+CUBIERTA = {"z": -4.26, "alto": ALTO["p"], "cae": .24}
+techo = lambda z: CUBIERTA["alto"] - CUBIERTA["cae"] * abs(z - CUBIERTA["z"])
+AL_TECHO = 9      # dintel de una ventana que sube hasta el techo
 FORJADO = 0.30
 RELLANO = 0.97            # lo que baja la caja de la escalera (rellano volado) bajo el suelo de la primera
 
@@ -60,12 +65,12 @@ HUECOS = {"b": [
     (393.4,1105.1,508.1,1125.7,V,0,2.3,0,0),
 ], "p": [
     (171.6,68.3,293.4,88.9,V,.9,2.2,0,0), (423.2,68.3,459.7,88.9,V,1.3,2.2,0,0), (683,68.3,751.8,88.9,V,.9,2.2,0,0),
-    (68.6,224.5,90,286.3,V,.9,2.2,0,0), (68.6,293.3,90,355.2,V,.9,2.2,0,0),
+    (68.6,224.5,90,286.3,V,0,2.1,0,0), (68.6,293.3,90,355.2,V,0,2.1,0,0),      # puertas acristaladas con barandilla
     (764.9,102,785.5,232.1,V,.9,2.2,0,0), (764.9,483.8,785.5,613.8,V,.9,2.2,0,0),
     (680.9,626.9,749.8,647.5,V,.9,2.2,0,0), (528.8,655.8,565.3,676.4,V,1.3,2.2,0,0),
     (86.5,655.1,151.2,675.7,V,.9,2.2,0,0),
-    (151.2,725,173.5,813.8,V,.9,2.2,0,0), (508.1,725,528.8,813.8,V,.9,2.2,0,0),
-    (508.1,878.6,528.8,1131.1,V,.0,2.2,0,0),
+    (151.2,725,173.5,813.8,V,.9,1.95,0,0), (508.1,725,528.8,813.8,V,.9,1.95,0,0),
+    (508.1,878.6,528.8,1131.1,V,.0,AL_TECHO,0,0),
     (374.2,225.8,381,285,P,0,2.1,1,-1), (374.2,293.3,381,352.4,P,0,2.1,-1,-1),
     (414.4,215.5,475,225.8,C,0,2.1,1,0), (518.5,251.9,528.8,311.4,C,0,2.1,-1,0),
 ]}
@@ -137,7 +142,7 @@ def panos(poly, pl, muros, huecos, dentro, base):
     return out, libres
 
 
-casa = {"alto": ALTO, "forjado": FORJADO, "rellano": RELLANO, "plantas": {}, "habitaciones": []}
+casa = {"alto": ALTO, "forjado": FORJADO, "rellano": RELLANO, "cubierta": CUBIERTA, "plantas": {}, "habitaciones": []}
 for pl in "bp":
     muros = unary_union([Polygon(p) for p in MUROS[pl]])
     todo = unary_union([muros] + [box(*h[:4]) for h in HUECOS[pl]]).buffer(.5, join_style=2).buffer(-.5, join_style=2)
@@ -153,7 +158,7 @@ for pl in "bp":
     casa["plantas"][pl] = {
         "casco": [m(x, y, pl) for x, y in casco.exterior.coords[:-1]], "muros": caps, "fachada": fach,
         "huecos": [{"id": f"hueco-{pl}-{i}", "a": m(h[0], h[1], pl), "b": m(h[2], h[3], pl), "tipo": h[4], "y0": h[5], "y1": h[6],
-                    "bisagra": h[7], "sentido": h[8]} for i, h in enumerate(HUECOS[pl])]}
+                    "bisagra": h[7], "sentido": h[8], **({"balcon": True} if pl == "p" and h[0] == 68.6 else {})} for i, h in enumerate(HUECOS[pl])]}
     for hid, nombre, hp, pt, zona in HABS:
         if hp != pl: continue
         g = [p for p in poligonos(libre.intersection(zona) if zona else libre) if p.buffer(1).contains(Point(pt))]
@@ -210,10 +215,10 @@ for p in de["bano1"]["panos"]:
     if p["n"] == [0, -1] and L > 1: k = (DUCHA[0] - ax) / (bx - ax) * L       # muro de la ventana: está al principio
     partes = [(0, L, False)] if k is None else [(0, k, p["n"] == [0, -1]), (k, L, p["n"] == [1, 0])]
     for u0, u1, ducha in partes:
-        for zona, y0, y1 in ([("ducha", 0, ALTO["p"])] if ducha else [("abajo", 0, CORTE), ("arriba", CORTE, ALTO["p"])]):
+        for zona, y0, y1 in ([("ducha", 0, None)] if ducha else [("abajo", 0, CORTE), ("arriba", CORTE, None)]):
             hs = [[round(h0-u0, 3), round(h1-u0, 3), s, t] for h0, h1, s, t in p["huecos"] if h0 >= u0 - .01 and h1 <= u1 + .01]
             trozos.append({"id": f"bano1-{len(de['bano1']['panos']) + len(trozos)}", "a": en(u0), "b": en(u1), "n": p["n"], "huecos": hs,
-                           "y0": y0, "alto": y1, "zona": zona, "antes": p["id"], "entero": [p["a"], p["b"]]})
+                           "y0": y0, **({"alto": y1} if y1 else {}), "zona": zona, "antes": p["id"], "entero": [p["a"], p["b"]]})
     assert sum(len(t["huecos"]) for t in trozos if t["antes"] == p["id"]) == 2 * len(p["huecos"]), "la ventana no cabe en un solo trozo"
 de["bano1"]["panos"] = trozos
 
@@ -227,6 +232,14 @@ nuevos = [{"id": f"bano2-{len(ps) + i}", "a": a, "b": b, "n": larga["n"], "hueco
 for p in ps:
     if max(p["a"][1], p["b"][1]) <= DUCHA2 + .01 and abs(p["a"][1] - p["b"][1]) + abs(p["a"][0] - p["b"][0]) > .5: p["zona"] = "ducha"      # las otras dos de la ducha ya iban aparte
 de["bano2"]["panos"] = [q for p in ps for q in (nuevos if p is larga else [p])]
+
+# Los dos pilares de piedra que hay en la pared de la chimenea del salón, de suelo a techo. Sus anchos salen del vídeo.
+ZP = max(c[1] for c in de["salon"]["contorno"]); SALE = .11
+x0, x1 = min(c[0] for c in de["salon"]["contorno"]), -.532      # del rincón al ventanal
+casa["piedra"] = [[x0, -2.48], [-1.13, x1]]
+for i, (a, b) in enumerate(casa["piedra"]):
+    de["salon"]["panos"].append({"id": f"salon-{30 + i}", "a": [b, round(ZP - SALE, 3)], "b": [a, round(ZP - SALE, 3)], "n": [0, -1], "huecos": [], "alto": round(ALTO["b"] + FORJADO + techo(ZP), 3), "inicial": "relieve", "relieve": SALE})
+    for pl in "bp": casa["plantas"][pl]["muros"].append([[a, ZP - SALE], [b, ZP - SALE], [b, ZP], [a, ZP]])
 
 # Lo de fuera. El porche y la jardinera están dibujados en el plano de la planta baja; la terraza no: su largo es el del salón y
 # su fondo y lo que baja están calculados a ojo del vídeo de la casa. "nivel" es la altura de su suelo; las paredes son las de la fachada.
@@ -250,6 +263,16 @@ r3 = lambda anillo: [[round(x, 3), round(y, 3)] for x, y in anillo.coords[:-1]]
 trozos_ = lambda b: [[r3(g.exterior), [r3(i) for i in g.interiors]] for g in (b.geoms if hasattr(b, "geoms") else [b]) if g.area > .0005]
 casa["bajoForjado"] = trozos_(bajo)
 casa["vuelo"] = trozos_(Polygon(casa["plantas"]["p"]["casco"]).difference(Polygon(casa["plantas"]["b"]["casco"])).difference(Polygon(de["escalera-p"]["contorno"])))      # y esto, desde fuera
+# El alero, de la foto aérea oficial: vuela 1,1 m por los lados, más por donde cae el agua, y se corta junto a la chimenea.
+al = Polygon(casa["plantas"]["p"]["casco"]).buffer(1.1, join_style=2); AO, AE, zs = 9.3, -10.1, al.bounds[1::2]
+al = Polygon([(x, AO if abs(z - zs[1]) < .01 else AE if abs(z - zs[0]) < .01 else z) for x, z in al.exterior.coords]).difference(box(-9, 7.95, -3.0, 20))
+casa["tejado"] = {"faldones": [r3(al.intersection(box(-20, a, 20, b)).exterior) for a, b in ((-20, CUBIERTA["z"]), (CUBIERTA["z"], 20))], "borde": r3(al.exterior), "chimenea": [-2.3, 6.95, -1.6, 7.5, 1.1]}
+# La chimenea: por dentro, el hogar entre los dos pilares; por fuera, el cuerpo de piedra con otro hogar y el muro que sujeta el terreno.
+casa["chimenea"] = {"hogar": [-2.48, ZP - .45, -1.13, ZP], "cuerpo": [-3.0, 7.647, -.532, 8.35], "muro": [-3.4, 8.0, -3.0, 13.2]}
+# El jardín: el cierre que dibuja la cartografía de la Diputación. Lo que hay dentro (casa, porche, terraza) son otras estancias.
+FINCA = json.load(open(Path(__file__).parent.parent / "src/finca.json")); sinJardin = unary_union([Polygon(casa["plantas"]["b"]["casco"])] + [Polygon(h["contorno"]) for h in casa["habitaciones"] if h.get("fuera")])
+casa["habitaciones"].append({"id": "jardin", "nombre": "Jardín", "planta": "b", "contorno": FINCA["valla"], "area": round(Polygon(FINCA["valla"]).difference(sinJardin).area, 1), "panos": [], "libres": [], "fuera": True, "nivel": -.42, "centro": [11, -4]})
+casa["estorbos"] = [[JAR[0], JAR[1], BORDE, JAR[2]], casa["chimenea"]["hogar"], casa["chimenea"]["cuerpo"], casa["chimenea"]["muro"]]      # por donde no se anda
 casa["fuera"] = {"jardinera": [JAR[0], JAR[1], BORDE, JAR[2]], "peldano": [X, ESCALON, JAR[0], PELDANO], "cesped": -.42}
 
 Path(__file__).parent.parent.joinpath("src/plano.json").write_text(json.dumps(casa, ensure_ascii=False, separators=(",", ":")))

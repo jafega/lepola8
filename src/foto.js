@@ -74,25 +74,26 @@ function enMetros(g, M, veta) {                       // coordenadas de textura 
 }
 // lo que queda de una pieza por debajo de una altura, cuando las paredes se ven cortadas
 function corta(g, y1) {
-  const q = g.index ? g.toNonIndexed() : g, P = q.attributes.position, N = q.attributes.normal, U = q.attributes.uv, s = [];
-  const v = (i) => [P.getX(i), P.getY(i), P.getZ(i), N.getX(i), N.getY(i), N.getZ(i), U.getX(i), U.getY(i)];
+  const q = g.index ? g.toNonIndexed() : g, P = q.attributes.position, N = q.attributes.normal, U = q.attributes.uv, K = q.attributes.color, w = K ? 12 : 8, s = [];
+  const v = (i) => [P.getX(i), P.getY(i), P.getZ(i), N.getX(i), N.getY(i), N.getZ(i), U.getX(i), U.getY(i), ...(K ? [K.getX(i), K.getY(i), K.getZ(i), 1] : [])];
   for (let i = 0; i < P.count; i += 3) {
     const t = [v(i), v(i + 1), v(i + 2)], r = []; t.forEach((a, k) => { const b = t[(k + 1) % 3], x = a[1] <= y1, y = b[1] <= y1; if (x) r.push(a); if (x !== y) { const f = (y1 - a[1]) / (b[1] - a[1]); r.push(a.map((n, j) => n + (b[j] - n) * f)); } });
     for (let k = 2; k < r.length; k++) s.push(...r[0], ...r[k - 1], ...r[k]);
   }
-  const o = new THREE.BufferGeometry(), b = new THREE.InterleavedBuffer(new Float32Array(s), 8), de = (n, k) => new THREE.BufferAttribute(new Float32Array(Array.from({ length: s.length / 8 * n }, (_, i) => b.array[Math.floor(i / n) * 8 + k + i % n])), n);
-  o.setAttribute('position', de(3, 0)); o.setAttribute('normal', de(3, 3)); o.setAttribute('uv', de(2, 6)); return o;
+  const o = new THREE.BufferGeometry(), b = new THREE.InterleavedBuffer(new Float32Array(s), w), de = (n, k) => new THREE.BufferAttribute(new Float32Array(Array.from({ length: s.length / w * n }, (_, i) => b.array[Math.floor(i / n) * w + k + i % n])), n);
+  o.setAttribute('position', de(3, 0)); o.setAttribute('normal', de(3, 3)); o.setAttribute('uv', de(2, 6)); if (K) o.setAttribute('color', de(4, 8)); return o;
 }
 /** La misma casa con materiales de verdad. itemDe(malla) dice a qué mueble pertenece. En el plano, las paredes solo se ven por dentro. */
 export function escenaFoto(casa, muebles, itemDe, { plano: enPlano, luces, giro = 0 } = {}) {
   const e = new THREE.Scene(), mats = new Map(), normales = new Map(); e.background = e.environment = luces ? noche() : cielo(); e.backgroundRotation.y = e.environmentRotation.y = giro; e.backgroundBlurriness = 0; const usa = [];
   const material = (m, o, it) => {
     const pick = o.userData.pick, clave = m.uuid + (pick || '') + (it?.tipo || ''); if (mats.has(clave)) return mats.get(clave);
-    const n = new THREE.MeshPhysicalMaterial({ color: m.color || '#ccc', map: m.map || null, roughness: m.roughness ?? .8, metalness: m.metalness ?? 0, side: enPlano && !it ? m.side : THREE.DoubleSide, alphaTest: m.alphaTest || 0 }), aca = m.userData.t, d = { m: n };
+    const n = new THREE.MeshPhysicalMaterial({ color: m.color || '#ccc', map: m.map || null, roughness: m.roughness ?? .8, metalness: m.metalness ?? 0, side: enPlano && !it ? m.side : THREE.DoubleSide, alphaTest: m.alphaTest || 0, vertexColors: !!m.vertexColors }), aca = m.userData.t, d = { m: n };
     const pon = (k, x = 1, y = x) => { const q = DETALLE[k](); if (q.map && !n.map) n.map = q.map; n.normalMap = q.normalMap; n.normalScale.set(x, y); d.uv = !m.map; d.veta = k === 'veta'; };
     const delMapa = (f) => { if (!m.map?.image) return; let q = normales.get(m.map); if (!q) { q = comoEsa(relieve(n.map.image, f), m.map); normales.set(m.map, q); } n.normalMap = q; };
     const hd = TARIMA[aca] && m.map && !it ? TARIMA[aca]() : null; if (hd) { let q = normales.get(aca + m.map.uuid); if (!q) { q = comoEsa(hd, m.map, 1); normales.set(aca + m.map.uuid, q); } n.map = q; }
     if (m.transparent) { Object.assign(n, { color: new THREE.Color('#ffffff'), roughness: 0, transparent: true, opacity: .06, ior: 1.5 }); d.vidrio = 1; }
+    else if (m.vertexColors) n.roughness = .95;
     else if (o.userData.fuera) { n.roughness = .92; if (m.map) delMapa(aca === 'piedra' ? 2.2 : 1.4); }
     else if (pick === 'suelo' || pick === 'escalera') { n.roughness = { madera: .36, espiga: .34, baldosa: .16, hidraulico: .3, liso: .38, moqueta: .97, arido: .9, cesped: .97, mia: .3 }[aca] ?? .45; delMapa(aca === 'moqueta' ? 2 : .8); if (pick === 'escalera' && !m.map) pon('veta', .4); }
     else if (pick === 'pared' || pick === 'techo' || pick === 'fachada') { n.roughness = { azulejo: .12, lamas: .5, zocalo: .5 }[aca] ?? .88; if (m.map) delMapa(aca === 'piedra' ? 2.2 : aca === 'rayas' || m.userData.papel ? 0 : 1.6); else if (pick !== 'techo') pon('yeso', 1); n.color.multiplyScalar(.93); }
@@ -171,7 +172,7 @@ export class Foto {
     const r = this.r, antes = r.getRenderTarget(), { background, environment } = this.e, tm = r.toneMapping, sh = r.shadowMap.enabled; r.toneMapping = THREE.NoToneMapping; this.e.background = null; const col = r.getClearColor(new THREE.Color()).clone(), alfa = r.getClearAlpha();
     r.setClearColor(0, 0); r.setRenderTarget(this.guia); r.clear();
     const quien = [], g = []; this.e.traverse((o) => { if (o.isMesh) { g.push([o, o.material]); o.material = [].concat(o.material)[0].side === THREE.FrontSide ? this.mGuia1 : this.mGuia; } }); r.render(this.e, camara); g.forEach(([o, m]) => { o.material = m; });
-    this.e.traverse((o) => { if (!o.isMesh) return; quien.push([o, o.material]); const p = [].concat(o.material).map((m) => { if (!this.planos.has(m)) { const metal = m.metalness > .5; this.planos.set(m, new THREE.MeshBasicMaterial({ color: metal ? '#fff' : m.color, map: metal ? null : m.map, side: m.side, alphaTest: m.alphaTest, transparent: m.transparent, opacity: m.opacity })); } return this.planos.get(m); }); o.material = Array.isArray(o.material) ? p : p[0]; });
+    this.e.traverse((o) => { if (!o.isMesh) return; quien.push([o, o.material]); const p = [].concat(o.material).map((m) => { if (!this.planos.has(m)) { const metal = m.metalness > .5; this.planos.set(m, new THREE.MeshBasicMaterial({ vertexColors: m.vertexColors, color: metal ? '#fff' : m.color, map: metal ? null : m.map, side: m.side, alphaTest: m.alphaTest, transparent: m.transparent, opacity: m.opacity })); } return this.planos.get(m); }); o.material = Array.isArray(o.material) ? p : p[0]; });
     r.setClearColor(0xffffff, 1); this.e.environment = null; r.setRenderTarget(this.tono); r.clear(); r.render(this.e, camara); quien.forEach(([o, m]) => { o.material = m; });
     this.e.background = background; this.e.environment = environment; r.setClearColor(col, alfa); r.toneMapping = tm; r.setRenderTarget(antes); r.shadowMap.enabled = sh;
   }

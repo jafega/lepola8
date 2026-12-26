@@ -1,12 +1,12 @@
 // La casa de noche: qué luces hay y cómo alumbran en la vista rápida. Cada luz solo llega a su estancia (un mapa dice
 // de qué estancia es cada punto), así no atraviesa paredes ni suelos sin tener que calcular sombras de todas.
 import * as THREE from 'three';
-import { plano, habs, COTA, dentro, aBorde } from './casa.js';
+import { plano, habs, COTA, dentro, aBorde, altoEn, enCasa } from './casa.js';
 
 const MAX = 40, UNE = { vacio: 'salon', despacho: 'distribuidor', 'escalera-p': 'distribuidor', 'escalera-b': 'hall', terraza: 'porche' };      // las que están abiertas entre sí
 const NUM = {}; for (const r of plano.habitaciones) if (!UNE[r.id]) NUM[r.id] = Object.keys(NUM).length + 1;
 export const grupo = (id) => UNE[id] || id;
-const CALIDA = new THREE.Color('#ffe6c8'), X0 = -5.6, Z0 = -8.6, ANCHO = 11.2, LARGO = 16.8, PASO = .08;
+const CALIDA = new THREE.Color('#ffe6c8'), X0 = -11, Z0 = -21.4, ANCHO = 39, LARGO = 46.4, PASO = .1;
 const u = {
   cuantas: { value: 0 }, sitioLuz: { value: Array.from({ length: MAX }, () => new THREE.Vector4()) }, colorLuz: { value: Array.from({ length: MAX }, () => new THREE.Vector4()) },
   rebote: { value: Array.from({ length: 20 }, () => new THREE.Vector3()) }, mapaSalas: { value: null }, marcoSalas: { value: new THREE.Vector4(X0, Z0, ANCHO, LARGO) },
@@ -19,7 +19,7 @@ if (cuantas > 0) {
   mat3 deVista = mat3(viewMatrix); vec3 donde = geometryPosition * deVista + cameraPosition, haciaM = geometryNormal * deVista;
   vec2 uvS = (donde.xz + haciaM.xz * .1 - marcoSalas.xy) / marcoSalas.zw; vec4 qS = texture2D(mapaSalas, uvS);
   float salaN = uvS.x < 0. || uvS.y < 0. || uvS.x > 1. || uvS.y > 1. ? 0. : floor((donde.y > ${(COTA.p - .15).toFixed(3)} ? qS.g : qS.r) * 255. + .5);
-  if (salaN > 0. && donde.y > (qS.b > .5 ? -.4 : -.02)) {
+  if (salaN > 0. && donde.y > (qS.b > .5 ? -9. : -.02)) {
     #if defined( RE_IndirectDiffuse )
     irradiance += rebote[int(salaN)];
     #endif
@@ -40,7 +40,7 @@ function mapa() {                                     // rojo: planta baja; verd
   'bp'.split('').forEach((pl, k) => {
     const rs = plano.habitaciones.filter((r) => r.planta === pl), casco = plano.plantas[pl].casco;
     for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
-      const x = X0 + (i + .5) * PASO, z = Z0 + (j + .5) * PASO; let r = rs.find((q) => dentro(q.contorno, x, z));
+      const x = X0 + (i + .5) * PASO, z = Z0 + (j + .5) * PASO; let r = rs.find((q) => dentro(q.contorno, x, z) && !(q.id === 'jardin' && enCasa(x, z)));
       if (!r && dentro(casco, x, z)) r = rs.map((q) => [aBorde(q.contorno, x, z), q]).sort((a, b) => a[0] - b[0])[0][1];      // el grueso de los muros, para las puertas
       if (r) d[(j * W + i) * 4 + k] = NUM[grupo(r.id)]; if (r?.fuera) d[(j * W + i) * 4 + 2] = 255;
     }
@@ -49,12 +49,12 @@ function mapa() {                                     // rojo: planta baja; verd
 }
 
 // ---- luces del techo: las normales de cualquier casa, repartidas según el tamaño ----
-export const FOCOS = plano.habitaciones.filter((r) => !r.id.startsWith('escalera') && r.id !== 'vacio' && r.id !== 'terraza').flatMap((r) => {
+export const FOCOS = plano.habitaciones.filter((r) => !r.id.startsWith('escalera') && r.id !== 'vacio' && r.id !== 'terraza' && r.id !== 'jardin').flatMap((r) => {
   const xs = r.contorno.map((c) => c[0]), zs = r.contorno.map((c) => c[1]), x0 = Math.min(...xs), z0 = Math.min(...zs), w = Math.max(...xs) - x0, l = Math.max(...zs) - z0, nx = Math.max(1, Math.round(w / 3.2)), nz = Math.max(1, Math.round(l / 3.2)); let s = [];
   for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) { const x = x0 + (i + .5) / nx * w, z = z0 + (j + .5) / nz * l; if (dentro(r.contorno, x, z) && aBorde(r.contorno, x, z) > .35) s.push([x, z]); }
   if (!s.length) { let mejor = [-1]; for (let x = x0; x < x0 + w; x += .15) for (let z = z0; z < z0 + l; z += .15) if (dentro(r.contorno, x, z)) { const q = aBorde(r.contorno, x, z); if (q > mejor[0]) mejor = [q, x, z]; } s = [mejor.slice(1)]; }
   return s.map(([x, z]) => {                          // en la doble altura del salón cuelgan del techo de arriba
-    const alta = r.id === 'salon' && dentro(habs.vacio.contorno, x, z), pl = alta ? 'p' : r.planta, y = COTA[pl] + plano.alto[pl];
+    const y = COTA[r.planta] + altoEn(r.planta, x, z);
     return { foco: 1, sala: r.id, planta: r.planta, x, y, z, fuerza: 9 * ((y - COTA[r.planta]) / 2.6) ** 1.6 * Math.min(1.3, Math.sqrt(r.area / s.length / 6)) };
   });
 });

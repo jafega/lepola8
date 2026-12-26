@@ -4,7 +4,9 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
-import { crearCasa, plano, habs, habDePano, dentro, aBorde, COTA, OCRE, cota, cotaEn, paredInicial, sueloInicial } from './casa.js';
+import { crearCasa, plano, habs, habDePano, dentro, aBorde, COTA, OCRE, LADRILLO, VIGA, cota, cotaEn, techoEn, altoEn, altoPared, enCasa, paredInicial, sueloInicial } from './casa.js';
+import { MAMPOSTERIA } from './piedra.js';
+import { TRONCOS, terreno as alturaJardin } from './finca.js';
 import { SUELOS, PAREDES, TELAS, COLOCACION, conPiezas, pieza, norma, segundo, muestra, imagenes, conImagenes } from './acabados.js';
 import { Foto, escenaFoto, cielo as cieloFoto, cieloNoche } from './foto.js';
 import { FOCOS, aLuzDeDia, alumbra, aros, enciende, grupo as salaDe, luzDe, lucesFoto } from './luces.js';
@@ -32,8 +34,8 @@ const pm = new THREE.PMREMGenerator(render); escena.environment = pm.fromScene(n
 const cielo = new THREE.HemisphereLight('#ffffff', '#e6e2dc', .62); escena.add(cielo);
 const sol = new THREE.DirectionalLight('#fffaf2', 1.45); sol.castShadow = true; sol.shadow.mapSize.setScalar(movil ? 2048 : 4096);
 Object.assign(sol.shadow.camera, { left: -11, right: 11, top: 12, bottom: -12, near: 1, far: 40 }); sol.shadow.bias = -.0004; sol.shadow.normalBias = .02; sol.shadow.radius = 3; escena.add(sol);
-const camara = new THREE.PerspectiveCamera(38, 1, .05, 120), orbita = new OrbitControls(camara, lienzo);
-Object.assign(orbita, { enableDamping: true, dampingFactor: .12, maxPolarAngle: Math.PI * .49, minDistance: 2, maxDistance: 32, screenSpacePanning: false, zoomToCursor: true });
+const camara = new THREE.PerspectiveCamera(38, 1, .05, 260), orbita = new OrbitControls(camara, lienzo);
+Object.assign(orbita, { enableDamping: true, dampingFactor: .12, maxPolarAngle: Math.PI * .49, minDistance: 2, maxDistance: 50, screenSpacePanning: false, zoomToCursor: true });
 const casa = crearCasa(); escena.add(casa.raiz);
 const capaMuebles = new THREE.Group(); escena.add(capaMuebles);
 let sucio = true; const pinta = (sombras) => { sucio = true; if (sombras) render.shadowMap.needsUpdate = true; };
@@ -58,7 +60,7 @@ const PARTIDAS = plano.habitaciones.flatMap((r) => r.panos.filter((p) => p.antes
 function alDia(e) {
   const w = e.paredes; for (const p of PARTIDAS) if (w[p.antes] && !w[p.id]) w[p.id] = structuredClone(w[p.antes]);
   for (const p of PARTIDAS) for (const k of [p.antes, ...p.absorbe || []]) delete w[k];
-  for (const it of e.items) if (esTecho(it)) it.y = +(plano.alto[it.planta] - it.h).toFixed(3); return e;       // las lámparas siguen al techo si cambia de altura
+  for (const it of e.items) if (esTecho(it)) it.y = yTecho(it); return e;       // las lámparas siguen al techo si cambia de altura
 }
 function va(de, a) { if (!de.length) return; a.push(foto); foto = de.pop(); estado = JSON.parse(foto); if (resuelve()) foto = JSON.stringify(estado); if (sel?.que === 'mueble' && !item(sel.id)) sel = null; aplica(); botones(); guarda(); apuntaCopia(); }
 function botones() { $('#deshacer').disabled = !pasado.length; $('#rehacer').disabled = !futuro.length; }
@@ -128,7 +130,7 @@ function sincroniza() {
       m.clave = k;
       if (it.tipo === 'propio') {
         if (!m.g.children.length) m.g.add(bulto(it));
-        construirPropio(it, alm).then((g) => { if (m.clave !== k) return; m.g.clear(); m.g.add(g); cambiosFoto++; if (vista.noche) enciende(m.g, true); marca(); pinta(true); }).catch(() => aviso(`No he podido cargar «${it.nombre}».`));
+        construirPropio(it, alm).then((g) => { if (m.clave !== k) return; m.g.clear(); m.g.add(g); cable(it, m.g); cambiosFoto++; if (vista.noche) enciende(m.g, true); marca(); pinta(true); }).catch(() => aviso(`No he podido cargar «${it.nombre}».`));
       } else { m.g.traverse((o) => o.geometry?.dispose()); m.g.clear(); m.g.add(construir(it)); }
     }
     coloca(it);
@@ -136,7 +138,15 @@ function sincroniza() {
   visibles();
 }
 const bulto = (it) => { const o = new THREE.Mesh(new THREE.BoxGeometry(it.w, it.h, it.d), new THREE.MeshStandardMaterial({ color: '#c8d0dc', transparent: true, opacity: .5 })); o.position.y = it.h / 2; return o; };
-function coloca(it) { const g = mallas.get(it.id)?.g; if (!g) return; g.position.set(it.x, cotaEn(it.planta, it.x, it.z) + it.y, it.z); g.rotation.y = it.rot * Math.PI / 180; }
+const yTecho = (it, h = it.h) => +((it.planta === 'p' ? techoEn(it.z) : plano.alto.b) - h).toFixed(3);      // colgada del techo que haya encima, que arriba va inclinado
+const CABLE = new THREE.MeshStandardMaterial({ color: '#2f3336', roughness: .7 }), HILO = new THREE.CylinderGeometry(.006, .006, 1, 8).translate(0, .5, 0);
+function cable(it, g) {                              // en la doble altura del salón cuelga a la altura de siempre, con el cable hasta el techo de arriba
+  const falta = esTecho(it) ? altoEn(it.planta, it.x, it.z) - it.y - it.h : 0; let c = g.getObjectByName('cable'); if (falta < .02) { if (c) g.remove(c); return; }
+  if (!c) { c = new THREE.Mesh(HILO, CABLE); c.name = 'cable'; c.raycast = () => {}; g.add(c); } c.position.y = it.h; c.scale.y = falta;
+}
+/** A qué altura se apoya: en el suelo que tiene debajo; una piscina, en lo más alto del trozo de cuesta que ocupa. */
+const apoyo = (it) => { if (it.tipo !== 'piscina') return cotaEn(it.planta, it.x, it.z); const a = it.rot * Math.PI / 180; return Math.max(...[-.5, 0, .5].flatMap((i) => [-.5, 0, .5].map((j) => cotaEn(it.planta, it.x + i * it.w * Math.cos(a) + j * it.d * Math.sin(a), it.z - i * it.w * Math.sin(a) + j * it.d * Math.cos(a))))) - .06; };
+function coloca(it) { if (esTecho(it)) it.y = yTecho(it); const g = mallas.get(it.id)?.g; if (!g) return; cable(it, g); g.position.set(it.x, apoyo(it) + it.y, it.z); g.rotation.y = it.rot * Math.PI / 180; }
 
 // de noche: las luces del techo (si están encendidas) y las lámparas puestas
 const fondoNoche = new THREE.Color('#141a26'), losAros = aros(); escena.add(losAros);
@@ -155,17 +165,17 @@ function visibles() {
   for (const [id, g] of Object.entries(b.habs)) g.visible = v !== 'p' || id === 'salon';
   for (const g of b.huecos.children) g.visible = v !== 'p' || enSalon(g.position.x, g.position.z);
   b.cortes.visible = v === 'b'; p.cortes.visible = v !== 'b' && !a;
-  const s = sola(); if (s) { casa.solo(s); p.raiz.visible = v === 'p'; b.raiz.visible = v === 'b'; b.cortes.visible = p.cortes.visible = false; }
-  b.fachada.visible = p.fachada.visible = v === 'todo'; b.techos.visible = p.techos.visible = a;
-  escena.fog.far = a ? 60 : 48; escena.fog.near = 34;
+  const s = sola(), enJardin = s === 'jardin'; if (enJardin) { p.raiz.visible = true; for (const g of [...Object.values(b.habs), ...b.huecos.children]) g.visible = true; b.cortes.visible = p.cortes.visible = false; } else if (s) { casa.solo(s); p.raiz.visible = v === 'p'; b.raiz.visible = v === 'b'; b.cortes.visible = p.cortes.visible = false; }
+  b.fachada.visible = p.fachada.visible = v === 'todo' || enJardin; b.techos.visible = p.techos.visible = a || enJardin;      // con el jardín solo, la casa se ve entera por fuera
+  { const j = s === 'jardin'; escena.fog.far = a ? 75 : j ? 200 : 90; escena.fog.near = j ? 150 : 34; }
   // desde arriba el sol viene del lado de la cámara; paseando entra por los ventanales
   const n = vista.noche; escena.background = n ? a ? cieloNoche() : fondoNoche : a ? cieloFoto() : colorFondo; escena.backgroundIntensity = n && a ? 3 : 1; escena.fog.color.copy(n ? fondoNoche : colorFondo); render.toneMapping = a ? THREE.AgXToneMapping : THREE.NeutralToneMapping; render.toneMappingExposure = a ? 1.25 : 1;
   if (a) sol.position.set(9, 8.2, 6.5).multiplyScalar(1.4); else sol.position.set(-11, 13, 5); cielo.intensity = n ? .1 : a ? 1.5 : 1.15;
   sol.intensity = n ? .1 : 1.45; sol.color.set(n ? '#9db8ff' : '#fffaf2'); cielo.color.set(n ? '#9fb4e8' : '#ffffff'); escena.environmentIntensity = n ? .035 : .5; losAros.visible = n && a && vista.focos; document.body.classList.toggle('noche', n);
   for (const m of mallas.values()) enciende(m.g, n);
-  { const f = !!s && !!habs[s].fuera; casa.alrededor(a || f || !s && v !== 'p', { andando: a, solo: f }); }
+  { const f = !!s && !!habs[s].fuera; casa.alrededor(a || f || !s && v !== 'p', { andando: a, solo: enJardin ? 'jardin' : f }); const R = enJardin ? 30 : 11; if (sol.shadow.camera.right !== R) { Object.assign(sol.shadow.camera, { left: -R, right: R, top: R + 1, bottom: -R - 1 }); sol.shadow.camera.updateProjectionMatrix(); } }
   casa.sombras(a);
-  casa.altura('b', a || v !== 'b' ? 9 : vista.corte); casa.altura('p', a || v !== 'p' ? 9 : vista.corte);
+  { const c = vista.corte >= 3 ? 9 : vista.corte; casa.altura('b', a || v !== 'b' || enJardin ? 9 : c); casa.altura('p', a || v !== 'p' ? 9 : c); }
   for (const it of estado.items) { const m = mallas.get(it.id); if (m) m.g.visible = s ? it.planta === habs[s].planta && habDe(it).id === s : it.planta === 'p' ? v !== 'b' : v !== 'p' || enSalon(it.x, it.z); }
   pinta(true);
 }
@@ -176,14 +186,14 @@ function marca() {
   const s = []; const seg = (a, b) => s.push(...a, ...b);
   if (sel?.que === 'pared') {
     const p = habDePano(sel.id).panos.find((q) => q.id === sel.id), c = cota(habDePano(sel.id)), pl = habDePano(sel.id).planta;
-    const y0 = c + (p.y0 || 0) + .01, y1 = Math.max(y0, Math.min(c + (p.alto || plano.alto[pl]), COTA[pl] + casa.alturas[pl]) - .01), P = (q, y) => [q[0] + p.n[0] * .01, y, q[1] + p.n[1] * .01];
-    seg(P(p.a, y0), P(p.b, y0)); seg(P(p.b, y0), P(p.b, y1)); seg(P(p.b, y1), P(p.a, y1)); seg(P(p.a, y1), P(p.a, y0));
+    const y0 = c + (p.y0 || 0) + .01, sale = p.relieve ? .07 : .01, tope = p.relieve && (vista.andando || vista.ver !== 'b') ? 99 : COTA[pl] + Math.min(casa.alturas[pl], p.relieve ? plano.alto.b : 99), P = (q, y) => [q[0] + p.n[0] * sale, y, q[1] + p.n[1] * sale], zr = plano.cubierta.z, parte = pl === 'p' && (p.a[1] - zr) * (p.b[1] - zr) < 0, y1 = (q) => Math.max(y0, Math.min(c + altoPared(p, pl, q[1]), tope) - .01);
+    const arriba = [p.a, ...(parte ? [[p.a[0], zr]] : []), p.b]; seg(P(p.a, y0), P(p.b, y0)); seg(P(p.b, y0), P(p.b, y1(p.b))); seg(P(p.a, y1(p.a)), P(p.a, y0)); for (let i = 1; i < arriba.length; i++) seg(P(arriba[i - 1], y1(arriba[i - 1])), P(arriba[i], y1(arriba[i])));
   } else if (sel?.que === 'suelo' || sel?.que === 'techo') {
-    const r = habs[sel.id], y = cota(r) + (sel.que === 'techo' ? plano.alto[r.planta] - .01 : .02);
-    r.contorno.forEach((q, i) => { const n = r.contorno[(i + 1) % r.contorno.length]; seg([q[0], y, q[1]], [n[0], y, n[1]]); });
+    const r = habs[sel.id], j = sel.id === 'jardin', y = (q) => j ? alturaJardin(...q) + .06 : cota(r) + (sel.que === 'techo' ? (r.planta === 'p' ? techoEn(q[1]) : plano.alto.b) - .01 : .02), P = (q) => [q[0], y(q), q[1]];
+    r.contorno.forEach((q, i) => { const n = r.contorno[(i + 1) % r.contorno.length], zr = plano.cubierta.z, m = j ? Math.ceil(Math.hypot(n[0] - q[0], n[1] - q[1])) : 1, en = (t) => [q[0] + (n[0] - q[0]) * t, q[1] + (n[1] - q[1]) * t], ts = Array.from({ length: m + 1 }, (_, k) => k / m); if (!j && sel.que === 'techo' && r.planta === 'p' && (q[1] - zr) * (n[1] - zr) < 0) ts.splice(1, 0, (zr - q[1]) / (n[1] - q[1])); for (let k = 1; k < ts.length; k++) seg(P(en(ts[k - 1])), P(en(ts[k]))); });
   } else if (sel?.que === 'mueble') {
     const it = item(sel.id); if (it) {
-      const a = it.rot * Math.PI / 180, W = it.w / 2 + .02, D = it.d / 2 + .02, y = cotaEn(it.planta, it.x, it.z) + it.y + .015, H = y + it.h;
+      const a = it.rot * Math.PI / 180, W = it.w / 2 + .02, D = it.d / 2 + .02, y = apoyo(it) + it.y + .015, H = y + it.h;
       const P = (x, z, yy) => [it.x + x * Math.cos(a) + z * Math.sin(a), yy, it.z - x * Math.sin(a) + z * Math.cos(a)];
       const e = [[-W, -D], [W, -D], [W, D], [-W, D]];
       e.forEach((q, i) => { const n = e[(i + 1) % 4]; seg(P(...q, y), P(...n, y)); seg(P(...q, H), P(...n, H)); seg(P(...q, y), P(...q, H)); });
@@ -207,6 +217,7 @@ function toca(x, y, filtro) {
     const d = dueno(c.object); if (!d) { if (c.object === casa.terreno) return null; continue; }
     const pl = d.userData.planta;
     if (d.userData.pick !== 'mueble' && d.userData.pick !== 'suelo' && pl && c.point.y > casa.cortes[pl].constant) continue;
+    if (sola() === 'jardin' && d.userData.pick !== 'mueble' && d.userData.id !== 'jardin') return null;      // con el jardín solo, la casa se mira y no se toca
     if (filtro && !filtro(d.userData)) continue;
     return { que: d.userData.pick, id: d.userData.id, planta: pl, punto: c.point };
   }
@@ -223,7 +234,7 @@ lienzo.addEventListener('pointerdown', (e) => {
   const it = t?.que === 'mueble' && !poniendo ? item(t.id) : null;
   if (it && !it.fijo && (e.pointerType === 'mouse' || sel?.id === it.id)) {
     const pl = new THREE.Plane(new THREE.Vector3(0, 1, 0), -t.punto.y);
-    gesto.it = it; gesto.plano = pl; gesto.dx = it.x - t.punto.x; gesto.dz = it.z - t.punto.z; gesto.dy = t.punto.y - cotaEn(it.planta, it.x, it.z) - it.y; orbita.enabled = false;
+    gesto.it = it; gesto.plano = pl; gesto.dx = it.x - t.punto.x; gesto.dz = it.z - t.punto.z; gesto.dy = t.punto.y - apoyo(it) - it.y; orbita.enabled = false;
   }
 }, true);
 lienzo.addEventListener('pointermove', (e) => {
@@ -252,7 +263,8 @@ function mueveMueble(e) {
   else {
     apunta(e.clientX, e.clientY); const p = rayo.ray.intersectPlane(gesto.plano, new THREE.Vector3()); if (!p) return;
     let x = p.x + gesto.dx, z = p.z + gesto.dz;
-    const r = Math.hypot(x, z); if (r > 16) { x *= 16 / r; z *= 16 / r; }
+    for (let k = 0; k < 3 && habEn(it.planta, x, z)?.id === 'jardin'; k++) { const q = rayo.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -(cotaEn(it.planta, x, z) + it.y + gesto.dy)), new THREE.Vector3()); if (!q) break; x = q.x + gesto.dx; z = q.z + gesto.dz; }      // por el jardín se arrastra siguiendo la cuesta
+    const r = Math.hypot(x, z); if (r > 16 && habEn(it.planta, x, z)?.id !== 'jardin') { if (Math.hypot(it.x, it.z) > 15) return; x *= 16 / r; z *= 16 / r; }
     if (!e.altKey) [x, z] = imanta(it, x, z);
     if (!cabeEn(it, x, z)) { if (cabeEn(it, x, it.z)) z = it.z; else if (cabeEn(it, it.x, z)) x = it.x; else return; }      // no se sale de la habitación aislada
     it.x = +x.toFixed(3); it.z = +z.toFixed(3);
@@ -272,18 +284,19 @@ function pega(it, pano, p, y) {                      // cuelga algo de un paño 
   const r = habDePano(pano), t = r.panos.find((k) => k.id === pano), q = t.entero ? { a: t.entero[0], b: t.entero[1], n: t.n } : t, L = Math.hypot(q.b[0] - q.a[0], q.b[1] - q.a[1]), d = [(q.b[0] - q.a[0]) / L, (q.b[1] - q.a[1]) / L];
   let u = (p.x - q.a[0]) * d[0] + (p.z - q.a[1]) * d[1]; u = L > it.w ? Math.min(L - it.w / 2, Math.max(it.w / 2, u)) : L / 2;
   it.planta = r.planta; it.x = +(q.a[0] + d[0] * u + q.n[0] * (it.d / 2 + .004)).toFixed(3); it.z = +(q.a[1] + d[1] * u + q.n[1] * (it.d / 2 + .004)).toFixed(3);
-  it.y = +Math.max(q.y0 || 0, Math.min((q.alto || plano.alto[r.planta]) - it.h, y)).toFixed(3); it.rot = Math.round(Math.atan2(q.n[0], q.n[1]) * 180 / Math.PI + 360) % 360;
+  it.y = +Math.max(q.y0 || 0, Math.min(altoPared(q, r.planta, it.z) - it.h, y)).toFixed(3); it.rot = Math.round(Math.atan2(q.n[0], q.n[1]) * 180 / Math.PI + 360) % 360;
 }
-const habEn = (pl, x, z) => plano.habitaciones.find((r) => r.planta === pl && dentro(r.contorno, x, z));
+const habEn = (pl, x, z) => plano.habitaciones.find((r) => r.planta === pl && dentro(r.contorno, x, z) && !(r.id === 'jardin' && enCasa(x, z)));
 
 // habitaciones que se pueden ver solas, y a cuál pertenece cada mueble (si cae en un muro, a la más cercana)
 const HABS = plano.habitaciones.filter((r) => !['escalera-b', 'escalera-p', 'vacio'].includes(r.id));
 const habDe = (it) => habEn(it.planta, it.x, it.z) || plano.habitaciones.filter((r) => r.planta === it.planta && !(r.fuera && dentro(plano.plantas.b.casco, it.x, it.z))).map((r) => [aBorde(r.contorno, it.x, it.z), r]).sort((a, b) => a[0] - b[0])[0][1];
 const sola = () => vista.andando ? null : vista.hab;    // paseando se ve la casa entera
-const alRaso = (pl, x, z) => habEn(pl, x, z)?.id === 'terraza';      // sin techo del que colgar nada
+const alRaso = (pl, x, z) => ['terraza', 'jardin'].includes(habEn(pl, x, z)?.id);      // sin techo del que colgar nada
 const cabeEn = (it, x, z) => !(esTecho(it) && alRaso(it.planta, x, z)) && !sola() ||  habEn(it.planta, x, z)?.id === sola();
 const juntas = (id) => id === 'salon' || id === 'vacio' ? ['salon', 'vacio'] : [id];
 function centroHab(r) {
+  if (r.centro) return r.centro;
   let A = 0, x = 0, z = 0; r.contorno.forEach(([a, b], i) => { const [c, d] = r.contorno[(i + 1) % r.contorno.length], k = a * d - c * b; A += k; x += (a + c) * k; z += (b + d) * k; });
   x /= A * 3; z /= A * 3; if (dentro(r.contorno, x, z) && aBorde(r.contorno, x, z) > .4) return [x, z];
   let m = [-1]; const xs = r.contorno.map((c) => c[0]), zs = r.contorno.map((c) => c[1]); for (let i = Math.min(...xs); i < Math.max(...xs); i += .1) for (let j = Math.min(...zs); j < Math.max(...zs); j += .1) if (dentro(r.contorno, i, j)) { const d = aBorde(r.contorno, i, j); if (d > m[0]) m = [d, i, j]; } return m.slice(1);
@@ -306,15 +319,15 @@ const plantaActiva = () => vista.andando ? mira.pl : vista.ver === 'p' ? 'p' : '
 function anade(it) {
   const pl = plantaActiva(), c = centroVista(pl); it.planta = pl; it.x = +c.x.toFixed(3); it.z = +c.z.toFixed(3);
   if (esPared(it)) {
-    const r = habEn(pl, c.x, c.z) || habs[pl === 'b' ? 'salon' : 'despacho'], v = camara.getWorldDirection(new THREE.Vector3());
+    let r = habEn(pl, c.x, c.z) || habs[pl === 'b' ? 'salon' : 'despacho']; if (!r.panos.length) { if (sola()) return aviso('En el jardín no hay paredes donde colgarlo. Prueba en la terraza o en el porche.'); r = habs.terraza; } const v = camara.getWorldDirection(new THREE.Vector3());
     const largo = (p) => Math.hypot(p.b[0] - p.a[0], p.b[1] - p.a[1]);
-    const q = [...r.panos].sort((a, b) => puntos(b) - puntos(a))[0]; function puntos(p) { return (p.n[0] * v.x + p.n[1] * v.z < 0 ? 10 : 0) + largo(p) - p.huecos.reduce((s, k) => s + k[1] - k[0], 0); }
+    const q = r.panos.filter((k) => !k.relieve).sort((a, b) => puntos(b) - puntos(a))[0]; function puntos(p) { return (p.n[0] * v.x + p.n[1] * v.z < 0 ? 10 : 0) + largo(p) - p.huecos.reduce((s, k) => s + k[1] - k[0], 0); }
     // en el trozo sin ventana más ancho
     let mejor = [0, 0], u = 0; for (const k of [...q.huecos, [largo(q), largo(q)]]) { if (k[0] - u > mejor[1] - mejor[0]) mejor = [u, k[0]]; u = k[1]; }
     const k = (mejor[0] + mejor[1]) / 2 / largo(q); pega(it, q.id, { x: q.a[0] + (q.b[0] - q.a[0]) * k, z: q.a[1] + (q.b[1] - q.a[1]) * k }, it.y || 1.2);
   } else if (esTecho(it)) {
-    it.y = +(plano.alto[pl] - it.h).toFixed(3);
-    if (alRaso(pl, it.x, it.z)) { if (sola()) return aviso('La terraza no tiene techo del que colgarla. Prueba en el porche.'); [it.x, it.z] = centroHab(habs.porche).map((v) => +v.toFixed(3)); aviso('La terraza no tiene techo: la he colgado en el porche.'); }
+    it.y = yTecho(it);
+    if (alRaso(pl, it.x, it.z)) { if (sola()) return aviso('Aquí fuera no hay techo del que colgarla. Prueba en el porche.'); [it.x, it.z] = centroHab(habs.porche).map((v) => +v.toFixed(3)); aviso('Ahí no hay techo: la he colgado en el porche.'); }
   }
   estado.items.push(it); sel = { que: 'mueble', id: it.id }; document.body.classList.remove('catalogo'); aplica(); registra();
 }
@@ -369,18 +382,33 @@ let ambito = 'esta';
 function segmento(ops, actual, f) { return h('div', { className: 'fila' }, ops.map(([v, t]) => h('button', { 'aria-pressed': String(v === actual), onclick: () => f(v) }, t))); }
 const sobre = (que, id) => {                          // a qué paredes, suelos o techos afecta el cambio
   const r = que === 'pared' ? habDePano(id) : habs[id], todos = Object.keys({ pared: casa.panos, suelo: casa.suelos, techo: casa.techos }[que]);
-  if (ambito === 'esta') return [id];
+  if (ambito === 'esta' || id === 'jardin') return [id]; if (que === 'suelo' && todos.includes('jardin')) todos.splice(todos.indexOf('jardin'), 1);      // el césped va por su cuenta
+  if (que === 'pared') { const rel = (x) => !!habDePano(x).panos.find((p) => p.id === x)?.relieve; if (rel(id)) return todos.filter(rel); for (let i = todos.length; i--;) if (rel(todos[i])) todos.splice(i, 1); }      // la piedra va aparte de las paredes lisas
   const de = (x) => que === 'pared' ? habDePano(x) : habs[x], js = juntas(r.id);
   if (ambito === 'zona') { const z = (x) => r.panos.find((p) => p.id === x)?.zona; return todos.filter((x) => z(x) && z(x) === z(id)); }
   if (ambito === 'casa') return todos.filter((x) => !de(x).fuera === !r.fuera);      // pintar toda la casa no pinta lo de fuera
   if (ambito === 'planta') return todos.filter((x) => de(x).planta === r.planta && !de(x).fuera === !r.fuera);
   return todos.filter((x) => js.includes(de(x).id));
 };
+function fichaPiedra(f, cab, tit) {                   // la piedra del salón: el color se cambia, el relieve se queda
+  cab('Piedra de la chimenea', 'Salón, con su relieve'); f.append(...ambitos([['esta', 'Este pilar'], ['hab', 'Los dos pilares']]));
+  const a = structuredClone(estado.paredes[sel.id] || MAMPOSTERIA); a.p = { ...MAMPOSTERIA.p, ...a.p };
+  const pon = (fin) => { for (const id of sobre('pared', sel.id)) estado.paredes[id] = structuredClone(a); casa.pintar(estado); pinta(); if (fin) registra(); }, nat = a.p.modo === 'natural';
+  tit('Acabado'); f.append(segmento([['natural', 'Piedra natural'], ['pintada', 'Pintada']], a.p.modo, (v) => { a.p.modo = v; a.c = v === 'pintada' ? '#f4f2ee' : MAMPOSTERIA.c; pon(true); ficha(); }));
+  if (nat) { tit('Tipo de piedra'); f.append(trozos([['#cdb083', 'Arenisca'], ['#b9b3a6', 'Caliza'], ['#8d9094', 'Granito'], ['#6b6e70', 'Pizarra'], ['#dcd3c2', 'Clara'], ['#a9805c', 'Rojiza']], a.c, (v) => { a.c = v; pon(true); ficha(); })); }
+  tit(nat ? 'Tono de la piedra' : 'Color de la pintura'); f.append(colores(a.c, (c) => { a.c = c; pon(); })); if (nat) f.append(plegado('Color de las juntas', a.p.jc, colores(a.p.jc, (c) => { a.p.jc = c; pon(); })));
+  if (estado.paredes[sel.id]) f.append(h('div', { className: 'fila aparte' }, h('button', { onclick: () => { for (const id of sobre('pared', sel.id)) delete estado.paredes[id]; casa.pintar(estado); registra(); ficha(); pinta(); } }, 'Volver a la piedra original')));
+}
+const jardineria = () => {                            // qué se ve del jardín que hay ahora
+  const m = (t, k, si) => h('label', { className: 'marca' }, h('input', { type: 'checkbox', checked: si ? estado.comunes[k] !== 'no' : estado.comunes[k] === 'si', onchange: (e) => { if (e.target.checked === si) delete estado.comunes[k]; else estado.comunes[k] = si ? 'no' : 'si'; casa.pintar(estado); registra(); pinta(true); } }), t);
+  return [h('h3', {}, 'Lo que hay ahora'), m('Árboles y plantas actuales', 'plantas', true), m('Seto alrededor', 'setos', true), m('Curvas de nivel, cada 50 cm', 'curvas', false)];
+};
 function ficha() {
   const f = $('#ficha'), arriba = f.scrollTop; f.replaceChildren(); f.hidden = !sel; document.body.classList.toggle('conficha', !!sel); if (!sel) return;
   const cab = (t, s) => f.append(h('header', {}, h('h2', {}, t, s && h('small', {}, s)), h('button', { className: 'icono', 'aria-label': 'Cerrar', onclick: () => elige(null) }, '✕')));
   const tit = (t) => f.append(h('h3', {}, t));
   if (sel.que === 'pared') {
+    if (casa.panos[sel.id].userData.relieve) fichaPiedra(f, cab, tit); else {
     const r = habDePano(sel.id), p = r.panos.find((k) => k.id === sel.id), a = estado.paredes[sel.id] || paredInicial(sel.id, estado.comunes.fachada);
     cab(p.murete ? 'Muro del despacho' : { ducha: 'Pared de la ducha', abajo: 'Pared, de 1,20 m para abajo', arriba: 'Pared, de 1,20 m para arriba' }[p.zona] || 'Pared', `${r.nombre}, ${Math.hypot(p.b[0] - p.a[0], p.b[1] - p.a[1]).toFixed(2).replace('.', ',')} m`);
     f.append(...ambitos([['esta', p.zona && p.zona !== 'ducha' ? 'Este trozo' : 'Esta pared'], ...(p.zona ? [['zona', { ducha: 'Toda la ducha', abajo: 'Todo lo de abajo', arriba: 'Todo lo de arriba' }[p.zona]]] : []), ['hab', 'Habitación'], ['planta', 'Planta'], ['casa', 'Casa']]));
@@ -389,21 +417,22 @@ function ficha() {
     if (enc) f.append(h('p', { className: 'claude' + (enc.error ? ' mal' : '') }, h('b', {}, enc.error ? 'Claude no ha podido' : 'Claude está dibujando el papel'), enc.error || 'Suele tardar un minuto o dos. Puedes seguir con otra cosa o cerrar: aparecerá solo en esta pared.'),
       h('div', { className: 'fila' }, enc.error && h('button', { onclick: () => encargaPapel(enc) }, 'Volver a intentarlo'), h('button', { onclick: () => dejaPapel(enc.id) }, 'Cancelar')));
     f.append(editor(estado.paredes[sel.id], a, PAREDES, (n, o) => { for (const id of sobre('pared', sel.id)) { estado.paredes[id] = { ...a, ...estado.paredes[id], ...structuredClone(o) }; delete estado.paredes[id].espera; } casa.pintar(estado); }, { papel: (mio) => ponPapel(sobre('pared', sel.id), mio) }));
-    if (estado.paredes[sel.id]) f.append(h('div', { className: 'fila aparte' }, h('button', { onclick: () => { for (const id of sobre('pared', sel.id)) delete estado.paredes[id]; casa.pintar(estado); registra(); ficha(); pinta(); } }, 'Volver a blanco')));
+    if (estado.paredes[sel.id]) f.append(h('div', { className: 'fila aparte' }, h('button', { onclick: () => { for (const id of sobre('pared', sel.id)) delete estado.paredes[id]; casa.pintar(estado); registra(); ficha(); pinta(); } }, 'Volver a blanco'))); }
   } else if (sel.que === 'suelo') {
     const r = habs[sel.id], a = estado.suelos[sel.id] || sueloInicial(sel.id); cab('Suelo', `${r.nombre}, ${r.area.toFixed(1).replace('.', ',')} m²`);
-    f.append(...ambitos([['esta', 'Esta habitación'], ['planta', 'Planta'], ['casa', 'Casa']]));
+    if (sel.id !== 'jardin') f.append(...ambitos([['esta', 'Esta habitación'], ['planta', 'Planta'], ['casa', 'Casa']]));
+    if (sel.id === 'jardin') f.append(...jardineria());
     f.append(editor(a, a, SUELOS, (n) => { for (const id of sobre('suelo', sel.id)) estado.suelos[id] = structuredClone(n); casa.pintar(estado); }));
   } else if (sel.que === 'techo') {
     cab('Techo', habs[sel.id].nombre); f.append(...ambitos([['esta', 'Este techo'], ['planta', 'Planta'], ['casa', 'Casa']]));
     f.append(editor(estado.techos[sel.id], '#fbfaf8', PAREDES, (n) => { for (const id of sobre('techo', sel.id)) estado.techos[id] = structuredClone(n); casa.pintar(estado); }, { simple: 1 }));
   } else if (sel.que === 'mueble') fichaMueble(f, cab, tit);
   else {
-    const T = { fachada: ['Fachada', OCRE], carpinteria: ['Ventanas y barandillas', '#2f3336'], escalera: ['Escalera', '#c9a57b'], puerta: ['Puertas', '#f1efea'] }[sel.que], k = sel.que === 'puerta' ? 'puertas' : sel.que;
+    const T = { fachada: ['Fachada', OCRE], carpinteria: ['Ventanas y barandillas', '#2f3336'], escalera: ['Escalera', '#c9a57b'], puerta: ['Puertas', '#f1efea'], ladrillo: ['Chimenea: ladrillo', LADRILLO], viga: ['Vigas y repisas de madera', VIGA] }[sel.que], k = sel.que === 'puerta' ? 'puertas' : sel.que;
     cab(...(sel.que === 'puerta' ? ['Puerta', 'El color vale para todas las puertas'] : [T[0]]));
     if (sel.que === 'puerta' && sel.id !== 'puertas') { const c = estado.cerradas.includes(sel.id); f.append(h('div', { className: 'fila' }, h('button', { onclick: () => { estado.cerradas = c ? estado.cerradas.filter((x) => x !== sel.id) : [...estado.cerradas, sel.id]; casa.pintar(estado); registra(); ficha(); pinta(true); } }, c ? 'Abrir' : 'Cerrar'))); }
-    const tabla = { fachada: PAREDES, escalera: SUELOS, puertas: TELAS }[k], pon = (c) => { estado.comunes[k] = c; casa.pintar(estado); };
-    if (sola()) f.append(h('p', { className: 'claude aparte' }, h('b', {}, 'Este color es de toda la casa'), 'Para cambiarlo, vuelve a «Toda la casa».'));
+    const tabla = { fachada: PAREDES, escalera: SUELOS, puertas: TELAS, ladrillo: PAREDES, viga: TELAS }[k], pon = (c) => { estado.comunes[k] = c; casa.pintar(estado); };
+    if (sola() && !['ladrillo', 'viga'].includes(k)) f.append(h('p', { className: 'claude aparte' }, h('b', {}, 'Este color es de toda la casa'), 'Para cambiarlo, vuelve a «Toda la casa».'));
     else if (tabla) f.append(editor(estado.comunes[k], T[1], tabla, pon, { simple: 1 })); else { tit('Color'); f.append(colores(estado.comunes[k] || T[1], pon)); }
   }
   const donde = sel.que === 'pared' ? habDePano(sel.id).id : sel.que === 'suelo' || sel.que === 'techo' ? sel.id : sel.que === 'mueble' && item(sel.id) ? habDe(item(sel.id)).id : null, bs = donde && botonSola(juntas(donde)[0]);
@@ -440,10 +469,10 @@ function fichaMueble(f, cab, tit) {
   let prop = it.tipo === 'propio' && it.modo !== 'caja';
   const m = h('div', { className: 'medidas' }, [['w', 'Ancho'], ['d', 'Fondo'], ['h', 'Alto']].filter(([k]) => !(it.tipo === 'propio' && ((it.modo === 'recorte' || it.modo === 'cuadro') && k === 'd' || it.modo === 'alfombra' && k === 'h'))).map(([k, t]) => h('label', {}, t, h('input', { type: 'number', min: 1, max: 1200, step: 1, value: Math.round(it[k] * 100), onchange: (e) => {
     const v = Math.min(12, Math.max(.01, e.target.value / 100)); if (!Number.isFinite(v)) return ficha(); const q = v / it[k];
-    if (prop) for (const j of ['w', 'd', 'h']) it[j] = +Math.max(.005, it[j] * q).toFixed(4); else it[k] = v; if (esTecho(it)) it.y = plano.alto[it.planta] - it.h; cambia(true); ficha();
+    if (prop) for (const j of ['w', 'd', 'h']) it[j] = +Math.max(.005, it[j] * q).toFixed(4); else it[k] = v; if (esTecho(it)) it.y = yTecho(it); cambia(true); ficha();
   } }))));
   f.append(m); if (it.tipo === 'propio') f.append(h('label', { className: 'marca' }, h('input', { type: 'checkbox', checked: prop, onchange: (e) => { prop = e.target.checked; } }), 'Mantener proporciones'));
-  if (!esTecho(it)) { const v = h('input', { type: 'range', min: 0, max: Math.round(plano.alto[it.planta] * 100), value: Math.round(it.y * 100), 'aria-label': 'Altura sobre el suelo', oninput: () => { it.y = v.value / 100; coloca(it); marca(); t2.textContent = `Altura sobre el suelo: ${v.value} cm`; pinta(true); }, onchange: () => registra() }); const t2 = h('h3', {}, `Altura sobre el suelo: ${v.value} cm`); f.append(t2, v); }
+  if (!esTecho(it)) { const v = h('input', { type: 'range', min: 0, max: Math.round(altoEn(it.planta, it.x, it.z) * 100), value: Math.round(it.y * 100), 'aria-label': 'Altura sobre el suelo', oninput: () => { it.y = v.value / 100; coloca(it); marca(); t2.textContent = `Altura sobre el suelo: ${v.value} cm`; pinta(true); }, onchange: () => registra() }); const t2 = h('h3', {}, `Altura sobre el suelo: ${v.value} cm`); f.append(t2, v); }
   if (T) for (const [k, t] of [['c1', ['cama', 'cama1'].includes(it.tipo) ? 'Ropa de cama' : 'Color principal'], ['c2', 'Color secundario']]) { f.append(h('h2', { className: 'parte' }, t), editor(it[k], T.c[k === 'c1' ? 0 : 1], TELAS, (n) => { it[k] = n; cambia(); }, { simple: 1, titulo: `Material y patrón (${k === 'c1' ? 'principal' : 'secundario'})` })); }
   else if (it.ext === 'piezas' && it.modo === 'modelo') {
     const z = h('div'); f.append(h('h3', {}, 'Colores y telas'), z);
@@ -631,7 +660,7 @@ async function retoca(it, cambio) {
 // lo que mide el resultado; si el modelo estaba estirado y Claude lo ha devuelto sin estirar, se estira igual
 const medidasTras = (c, m) => (c.natural && m.every((v, i) => Math.abs(v - c.natural[i]) < .02 * v) ? c.m : m).map((v) => +Math.min(12, Math.max(.005, v)).toFixed(4));
 function encaja(it, w, d, a) {                        // cambia de medidas sin despegarse de la pared o del techo
-  if (esPared(it)) { const r = it.rot * Math.PI / 180, k = (d - it.d) / 2; it.x = +(it.x + Math.sin(r) * k).toFixed(3); it.z = +(it.z + Math.cos(r) * k).toFixed(3); } else if (esTecho(it)) it.y = +(plano.alto[it.planta] - a).toFixed(3);
+  if (esPared(it)) { const r = it.rot * Math.PI / 180, k = (d - it.d) / 2; it.x = +(it.x + Math.sin(r) * k).toFixed(3); it.z = +(it.z + Math.cos(r) * k).toFixed(3); } else if (esTecho(it)) it.y = yTecho(it, a);
   Object.assign(it, { w, d, h: a });
 }
 function cambiado(it, c) {
@@ -805,11 +834,11 @@ function encuadra() {                                 // centra la casa en el hu
   const W = innerWidth, H = innerHeight; if (vista.andando) camara.clearViewOffset(); else camara.setViewOffset(W, H, ancha() ? -138 : 0, ancha() ? -10 : -20, W, H);
 }
 function centra() {                                   // como en el plano: el garaje a la izquierda y el salón a la derecha
-  if (vista.hab) {
+  orbita.maxDistance = vista.hab === 'jardin' ? 140 : 50; if (vista.hab) {
     const r = habs[vista.hab], W = innerWidth, H = innerHeight, tumbada = W > H, [[x0, x1], [z0, z1]] = [0, 1].map((i) => { const v = r.contorno.map((c) => c[i]); return [Math.min(...v) - .15, Math.max(...v) + .15]; });
     // se aleja hasta que la habitación entera, con sus paredes, cabe en el hueco que dejan los paneles
-    const y = cota(r), arriba = $('#barra').getBoundingClientRect().bottom + 10, hueco = ancha() ? [296, W - 16, arriba, H - 70] : [8, W - 8, arriba, H - 76], d = tumbada ? [r.fuera ? .6 : -.6, .8, 0] : [0, .85, .53], v = new THREE.Vector3(), alto = Math.min(vista.corte, plano.alto[r.planta]);
-    for (let k = 3; k < 30; k += .2) {
+    const y = cota(r), arriba = $('#barra').getBoundingClientRect().bottom + 10, hueco = ancha() ? [296, W - 16, arriba, H - 70] : [8, W - 8, arriba, H - 76], d = tumbada ? [r.fuera ? .6 : -.6, .8, 0] : [0, .85, .53], v = new THREE.Vector3(), alto = r.id === 'jardin' ? 1 : Math.min(vista.corte >= 3 ? 9 : vista.corte, plano.alto[r.planta]);
+    for (let k = 3; k < (r.id === 'jardin' ? 135 : 30); k += .2) {
       orbita.target.set((x0 + x1) / 2, y + 1, (z0 + z1) / 2); camara.position.set(orbita.target.x + d[0] * k, orbita.target.y + d[1] * k, orbita.target.z + d[2] * k); orbita.update(); camara.updateMatrixWorld(); let a = 9e9, b = -9e9, c = 9e9, e = -9e9;
       for (const X of [x0, x1]) for (const Y of [y, y + alto]) for (const Z of [z0, z1]) { v.set(X, Y, Z).project(camara); const q = (v.x + 1) / 2 * W, w = (1 - v.y) / 2 * H; a = Math.min(a, q); b = Math.max(b, q); c = Math.min(c, w); e = Math.max(e, w); }
       if (a >= hueco[0] && b <= hueco[1] && c >= hueco[2] && e <= hueco[3]) break;
@@ -843,7 +872,7 @@ orbita.addEventListener('end', () => guardaVista());
 function mirar() { camara.rotation.order = 'YXZ'; camara.rotation.set(mira.b, mira.a, 0); pinta(); }
 function teletransporta(pl) { mira.pl = pl; const [x, z, a] = pl === 'b' ? [.3, 6.6, .45] : [-.2, 1.2, .1]; camara.position.set(x, COTA[pl] + 1.6, z); if (vista.hab && habs[vista.hab].planta === pl) { const [q, w] = centroHab(habs[vista.hab]); 
     const altos = estado.items.filter((i) => i.planta === pl && mallas.get(i.id)).map((i) => new THREE.Box3().setFromObject(mallas.get(i.id).g).expandByScalar(.35));      // que los ojos no caigan dentro de una lámpara o un armario
-    busca: for (let d = 0; d < 2; d += .25) for (let k = 0; k < 12; k++) { const x = q + d * Math.cos(k * Math.PI / 6), z = w + d * Math.sin(k * Math.PI / 6), v = new THREE.Vector3(x, cotaEn(pl, x, z) + 1.6, z); if (libre(pl, x, z) && habEn(pl, x, z)?.id === vista.hab && !altos.some((b) => b.containsPoint(v))) { camara.position.copy(v); break busca; } } } mira.a = vista.hab === 'porche' ? -2.3 : a; mira.b = -.08; mirar(); }
+    busca: for (let d = 0; d < 2; d += .25) for (let k = 0; k < 12; k++) { const x = q + d * Math.cos(k * Math.PI / 6), z = w + d * Math.sin(k * Math.PI / 6), v = new THREE.Vector3(x, cotaEn(pl, x, z) + 1.6, z); if (libre(pl, x, z) && habEn(pl, x, z)?.id === vista.hab && !altos.some((b) => b.containsPoint(v))) { camara.position.copy(v); break busca; } } } mira.a = { porche: -2.3, jardin: 1.65 }[vista.hab] ?? a; mira.b = -.08; mirar(); }
 function pasea(si, v, sitio) {
   sinProbar(); dice(''); vista.andando = si; document.body.classList.toggle('andando', si); $('#mando').hidden = !si || !movil; orbita.enabled = !si;
   if (si) { orbGuardada = camOrb(); camara.fov = innerWidth < innerHeight ? 82 : 66; if (sitio) { mira.pl = sitio.r.planta; mira.a = sitio.a; mira.b = -.08; camara.position.set(sitio.x, cotaEn(mira.pl, sitio.x, sitio.z) + 1.6, sitio.z); mirar(); } else teletransporta(vista.ver === 'p' ? 'p' : 'b'); aviso((sitio ? `${sitio.r.nombre}. ` : '') + (movil ? 'Desliza para mirar y usa el mando para andar.' : 'Arrastra para mirar. Anda con las flechas o W A S D.')); }
@@ -853,7 +882,7 @@ function pasea(si, v, sitio) {
 $('#pasear').onclick = () => { recoge(); pasea(!vista.andando); };
 function libre(pl, x, z) {
   const R = .18; for (const [a, b] of [[0, 0], [R, 0], [-R, 0], [0, R], [0, -R]]) {
-    const X = x + a, Z = z + b, P = plano.plantas[pl]; if (!dentro(P.casco, X, Z) && !habEn(pl, X, Z)?.fuera || P.muros.some((m) => dentro(m, X, Z))) return false;
+    const X = x + a, Z = z + b, P = plano.plantas[pl]; if (!dentro(P.casco, X, Z) && !habEn(pl, X, Z)?.fuera || P.muros.some((m) => dentro(m, X, Z))) return false; if (pl === 'b' && (plano.estorbos.some((e) => X > e[0] && X < e[2] && Z > e[1] && Z < e[3]) || estado.comunes.plantas !== 'no' && TRONCOS.some((t) => Math.hypot(t[0] - X, t[1] - Z) < t[2]))) return false;
     if (P.huecos.some((q) => (q.tipo === 'ventana' || q.tipo === 'garaje') && X > q.a[0] && X < q.b[0] && Z > q.a[1] && Z < q.b[1])) return false;
     if ((pl === 'p' ? ['vacio', 'escalera-p'] : ['escalera-b']).some((i) => dentro(habs[i].contorno, X, Z))) return false;
   } return true;

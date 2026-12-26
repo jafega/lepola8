@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { px } from './casa.js';
+import { plantaSuelta } from './finca.js';
 import { TELAS, acabar, uvMetros } from './acabados.js';
 
 const M = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: .8, ...o });
@@ -179,7 +180,30 @@ export const TIPOS = {
     for (const s of [-1, 1]) { const o = t.mete(new THREE.TorusGeometry(r - .02, .02, 10, 48), t.b, 0, r, s * z); o.rotation.y = Math.PI / 2; }
     const P = [0, r * .9, -.05], S = [0, t.h * .82, -.2], F = [0, t.h * .78, z - .17]; barra(P, S); barra(P, F); barra([0, t.h * .74, -.18], F); barra(P, [0, r, -z]); barra([0, t.h * .74, -.18], [0, r, -z]); barra([0, t.h, z - .22], [0, r, z]); barra([-t.w / 2, t.h, z - .2], [t.w / 2, t.h, z - .2], t.b); t.caja(.12, .05, .25, 0, t.h * .83, -.22, t.b, .02);
   }),
+  arbol: D('Árbol', 'Jardín', [3, 3, 4.5], ['#5c803c', '#5d4a39'], (t) => vegetal(t, 'arbol')),
+  olivo: D('Olivo', 'Jardín', [2.2, 2.2, 2.8], ['#8b9a78', '#7a6a58'], (t) => vegetal(t, 'arbol')),
+  cipres: D('Ciprés', 'Jardín', [1, 1, 4], ['#3c5a3e', '#5d4a39'], (t) => vegetal(t, 'pino')),
+  palmera: D('Palmera', 'Jardín', [3.6, 3.6, 5], ['#5f7a45', '#6b5641'], (t) => vegetal(t, 'palmera')),
+  arbusto: D('Arbusto', 'Jardín', [1.2, 1.2, 1.1], ['#5f8240', '#5d4a39'], (t) => vegetal(t, 'mata')),
+  hortensia: D('Hortensias', 'Jardín', [1.4, 1.4, 1.1], ['#5f8240', '#e6b7c4'], (t) => vegetal(t, 'hortensia')),
+  lavanda: D('Lavanda', 'Jardín', [.8, .8, .6], ['#6f8a58', '#8d7bb5'], (t) => vegetal(t, 'lavanda')),
+  seto: D('Seto recortado', 'Jardín', [2, .5, 1.2], ['#4c6e35', '#5d4a39'], (t) => { t.a.side = THREE.DoubleSide; const m = t.a.clone(); m.color.offsetHSL(0, 0, -.05); t.caja(t.w - .08, t.h - .04, t.d - .08, 0, 0, 0, m); t.mete(hojarasca(t.w, t.d, t.h), t.a, 0, 0, 0); }),
+  tumbona: D('Tumbona', 'Jardín', [.7, 1.95, .85], ['#c9bfa8', '#8a6242'], (t) => { const { w, d } = t, l = d * .62; for (const x of [-1, 1]) { t.caja(.05, .06, d, x * (w / 2 - .03), .24, 0, t.b); for (const z of [-.42, .42]) t.caja(.05, .24, .05, x * (w / 2 - .03), 0, z * d, t.b); } t.caja(w - .1, .09, l, 0, .3, d / 2 - l / 2, t.a, .03); const r = t.caja(w - .1, .09, d - l + .12, 0, 0, 0, t.a, .03); r.rotation.x = Math.min(1.1, Math.asin(Math.min(.95, (t.h - .32) / (d - l + .12)))); r.position.set(0, .34 + (t.h - .34) / 2, -d / 2 + (d - l) / 2 + .02); }),
+  sombrilla: D('Sombrilla', 'Jardín', [2.7, 2.7, 2.5], ['#cfc0a0', '#8a6242'], (t) => { t.a.side = THREE.DoubleSide; t.cil(.025, .025, t.h, 0, 0, 0, t.b, 12); t.cil(.26, .3, .08, 0, 0, 0, M('#8d8a84')); const c = t.cil(.02, .5, .45, 0, t.h - .5, 0, t.a, 8); c.scale.set(t.w, 1, t.d); }),
+  mesaJardin: D('Mesa de jardín', 'Jardín', [1.8, .9, .74], ['#a5794f', '#3c3f42'], (t) => { const n = Math.max(3, Math.round(t.d / .11)); for (let i = 0; i < n; i++) t.caja(t.w, .03, t.d / n - .012, 0, t.h - .03, -t.d / 2 + t.d / n * (i + .5), t.a); t.caja(t.w - .2, .05, .05, 0, t.h - .08, t.d / 2 - .1, t.b); t.caja(t.w - .2, .05, .05, 0, t.h - .08, -t.d / 2 + .1, t.b); t.patas(t.w, t.d, t.h - .03, t.b, .028, .1); }),
+  piscina: D('Piscina', 'Jardín', [6, 3, .15], ['#d9d2c4', '#4fb3c8'], (t) => { const b = .35, { w, d, h } = t, f = 1.2; t.b.roughness = .05; t.b.metalness = .1; for (const s of [-1, 1]) { t.caja(w, h + f, b, 0, -f, s * (d / 2 - b / 2), t.a); t.caja(b, h + f, d - 2 * b, s * (w / 2 - b / 2), -f, 0, t.a); } t.caja(w - 2 * b, h + f - .07, d - 2 * b, 0, -f, 0, t.b); }),
+  farol: D('Farol de jardín', 'Jardín', [.22, .22, .7], ['#33373b', '#fff1d2'], (t) => { t.cil(.03, .03, t.h - .2, 0, 0, 0, t.a, 12); t.cil(t.w * .4, t.w * .5, .03, 0, 0, 0, t.a); t.b.emissive.set('#ffdca8'); t.b.emissiveIntensity = .9; t.cil(t.w * .32, t.w * .32, .16, 0, t.h - .2, 0, t.b); t.cil(.02, t.w * .5, .05, 0, t.h - .04, 0, t.a); }),
 };
+// las mismas plantas que ya hay en el jardín, en los dos colores de la ficha
+function vegetal(t, tipo) {
+  t.a.side = t.b.side = THREE.DoubleSide; const w = Math.max(t.w, t.d), flor = ['hortensia', 'lavanda'].includes(tipo), m2 = t.a.clone(), m3 = t.a.clone(); m2.color.offsetHSL(.01, 0, .05); m3.color.offsetHSL(-.01, 0, -.05); m2.userData = m3.userData = {};
+  let k = 0; for (const [c, P] of Object.entries(plantaSuelta(tipo, w, t.h))) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.computeVertexNormals(); const col = new THREE.Color(c), tronco = col.r > col.g; const o = t.mete(g, (flor ? !/^#[6547]/.test(c) && c !== '#8a9b72' : tronco) ? t.b : [t.a, m2, m3][k++ % 3], 0, 0, 0); o.scale.set(t.w / w, 1, t.d / w); }
+}
+function hojarasca(w, d, h) {
+  const P = [], a = (() => { let s = 9; return () => (s = (s * 16807) % 2147483647) / 2147483647; })(), n = Math.min(5000, Math.round((w * h * 2 + d * h * 2 + w * d) * 260)), u = new THREE.Vector3(), v = new THREE.Vector3();
+  for (let i = 0; i < n; i++) { const q = a() * (w * h * 2 + d * h * 2 + w * d), s = a() < .5 ? -1 : 1, p = q < w * h * 2 ? [(a() - .5) * w, a() * h, s * d / 2] : q < w * h * 2 + d * h * 2 ? [s * w / 2, a() * h, (a() - .5) * d] : [(a() - .5) * w, h, (a() - .5) * d]; u.set(a() - .5, a() - .5, a() - .5).normalize().multiplyScalar(.06); v.set(a() - .5, a() - .5, a() - .5).cross(u).normalize().multiplyScalar(.035); P.push(p[0] - u.x, p[1] - u.y, p[2] - u.z, p[0] + v.x, p[1] + v.y, p[2] + v.z, p[0] + u.x, p[1] + u.y, p[2] + u.z); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.computeVertexNormals(); return g;
+}
 
 export function construir(it) { const t = new Taller(it); TIPOS[it.tipo].f(t); return viste(t.g); }
 /** Pone la textura a lo que tenga un acabado que no sea un color suelto. */
@@ -217,7 +241,7 @@ export function delPlano() {                          // los muebles sueltos que
   pon(l, 'b', 'mesa', 1170, 280, 1293, 503, 90); s('b', 1231, 272, 0); s('b', 1231, 511, 180); for (const y of [352, 432]) { s('b', 1162, y, 90); s('b', 1301, y, 270); }
   pon(l, 'b', 'mesa', 429, 1291, 653, 1414, 0); for (const x of [500, 581]) { s('b', x, 1283, 0); s('b', x, 1422, 180); } s('b', 421, 1353, 90); s('b', 661, 1353, 270);
   pon(l, 'b', 'sofa3', 340, 1536, 440, 1891, 90); s('b', 722, 1575, 293, 'butaca'); s('b', 722, 1783, 247, 'butaca');
-  pon(l, 'b', 'centro', 507, 1647, 603, 1743, 0, .42); pon(l, 'b', 'centro', 526, 1714, 584, 1772, 0, .3, { c1: '#e6e2da' }); pon(l, 'b', 'mueblTV', 487, 1958, 660, 1995, 180);
+  pon(l, 'b', 'centro', 507, 1647, 603, 1743, 0, .42); pon(l, 'b', 'centro', 526, 1714, 584, 1772, 0, .3, { c1: '#e6e2da' });
   pon(l, 'b', 'coche', 412, 225, 622, 698, 180);
   pon(l, 'p', 'cama', 1050, 161, 1273, 409, 0); pon(l, 'p', 'mesilla', 967, 161, 1041, 216, 0); pon(l, 'p', 'mesilla', 1277, 161, 1351, 216, 0); pon(l, 'p', 'comoda', 1307, 869, 1381, 1108, 270);
   pon(l, 'p', 'cama1', 183, 161, 431, 291, 90); pon(l, 'p', 'mesilla', 163, 297, 199, 347, 90); pon(l, 'p', 'escritorio', 290, 456, 475, 516, 180); s('p', 381, 445, 0, 'oficina');

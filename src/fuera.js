@@ -2,8 +2,11 @@
 import * as THREE from 'three';
 import plano from './plano.json';
 import { SUELOS, PAREDES, acabar, uvMetros } from './acabados.js';
+import { crearFinca } from './finca.js';
+import { crearChimeneaFuera, crearTejado } from './piedra.js';
 
 const F = plano.fuera, porche = plano.habitaciones.find((r) => r.id === 'porche'), terraza = plano.habitaciones.find((r) => r.id === 'terraza');
+const LADRILLO_FUERA = { t: 'ladrillo', c: '#c08a68', p: { w: 24, h: 5, jm: 10, jc: '#c9b9a2' } };
 export const PIEDRA = { t: 'piedra', c: '#cfb184' }, OCRE = '#d0a05c';
 
 function mata(n, [x0, x1], [y0, y1], [z0, z1], r, s) {      // hojas o flores sueltas, en montón
@@ -15,7 +18,7 @@ function mata(n, [x0, x1], [y0, y1], [z0, z1], r, s) {      // hojas o flores su
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.computeVertexNormals(); return g;
 }
 
-export function crearFuera(fachada) {
+export function crearFuera(fachada, sueloJardin, plegada) {
   const g = new THREE.Group(), mat = (c, o) => new THREE.MeshStandardMaterial({ color: c, roughness: .9, ...o }), con = (a, tabla) => { const m = mat('#fff'); acabar(m, a, tabla); return m; };
   const piedra = con(PIEDRA, PAREDES), arido = con({ t: 'arido', c: '#a39d92' }, SUELOS), barro = mat('#a85a3a', { roughness: .7 }), madera = mat('#4a3327'), C = F.cesped, BAJO = -.5;
   const pon = (geo, m, sombra = true) => { const o = new THREE.Mesh(geo, m); o.castShadow = sombra; o.receiveShadow = true; o.userData.fuera = 1; g.add(o); return o; };
@@ -35,11 +38,11 @@ export function crearFuera(fachada) {
   // jardinera
   const T = .4, g1 = .26; caja(jx0, jx1, BAJO, T, jz0, jz0 + g1, piedra); caja(jx0, jx1, BAJO, T, jz1 - g1, jz1, piedra); caja(jx0, jx0 + g1, BAJO, T, jz0 + g1, jz1 - g1, piedra); caja(jx1 - g1, jx1, BAJO, T, jz0 + g1, jz1 - g1, piedra); caja(jx0 + g1, jx1 - g1, BAJO, T - .1, jz0 + g1, jz1 - g1, mat('#5a4433'));
   const xs = [jx0 + .15, jx1 - .1], zs = [jz0 + .12, jz1 - .1]; pon(mata(420, xs, [T - .1, T + .22], zs, .06, 11), mat('#4f7d3a', { side: THREE.DoubleSide })); pon(mata(420, xs, [T, T + .33], zs, .05, 29), mat('#e25fa8', { side: THREE.DoubleSide }));
-  // césped: un trozo en el plano y, paseando, todo alrededor
-  const hierba = con({ t: 'cesped', c: '#93ad66' }, SUELOS), s = new THREE.Shape(), r = 2, a1 = 9.2, b0 = -8.6, b1 = 10.8; s.moveTo(4.9, -b0); s.lineTo(a1 - r, -b0); s.quadraticCurveTo(a1, -b0, a1, -b0 - r); s.lineTo(a1, -b1 + r); s.quadraticCurveTo(a1, -b1, a1 - r, -b1); s.lineTo(-4 + r, -b1); s.quadraticCurveTo(-4, -b1, -4, -b1 + r); s.lineTo(-4, -7.6); s.lineTo(X, -7.6); s.lineTo(X, 1.5); s.lineTo(4.9, 1.5); s.closePath();
-  const trozo = uvMetros(pon(new THREE.ShapeGeometry(s, 10).rotateX(-Math.PI / 2), hierba, false)), prado = uvMetros(pon(new THREE.CircleGeometry(40, 64).rotateX(-Math.PI / 2), hierba, false)); trozo.position.y = prado.position.y = C;
+  // el jardín con su relieve, la chimenea por fuera y el tejado
+  const grava = con({ t: 'arido', c: '#b3a78f' }, SUELOS), monte = con({ t: 'cesped', c: '#8a9d63' }, SUELOS), finca = crearFinca({ suelo: sueloJardin, grava, monte }), tejado = crearTejado(plegada); tejado.traverse((o) => { o.raycast = () => {}; }); g.add(finca.cuerpo, finca.fuera, tejado);
+  const chimenea = crearChimeneaFuera(con(LADRILLO_FUERA, PAREDES), madera, mat('#17130f'), mat('#fff', { vertexColors: true, roughness: .95 })); g.add(chimenea);
   // piedra en el cuerpo de la cocina y en el testero del salón
   const cara = (a, b, nx, nz) => { const L = Math.hypot(b[0] - a[0], b[1] - a[1]), o = pon(new THREE.PlaneGeometry(L, plano.alto.b), piedra, false); o.position.set((a[0] + b[0]) / 2 + nx * .006, plano.alto.b / 2, (a[1] + b[1]) / 2 + nz * .006); o.rotation.y = Math.atan2(nx, nz); return uvMetros(o); };
-  const co = plano.plantas.b.huecos.find((h) => h.a[0] > 4.5), te = plano.plantas.b.huecos.find((h) => h.a[1] > 7), casco = Math.min(...c.map((q) => q[0])), lados = [cara([4.953, co.b[1]], [4.953, zc], 1, 0), cara([-4.031, fin], [te.a[0], fin], 0, 1)];
-  const base = mat('#dfe4e2'); canto.material = base; const pie = mat('#c6c9c4'); return { g, trozo, prado, lados, zocalo(entera, solo) { canto.visible = !solo; detras.visible = !solo; zo.material = detras.material = entera || solo ? fachada : pie; } };      // en el plano de la planta baja, una base discreta
+  const co = plano.plantas.b.huecos.find((h) => h.a[0] > 4.5), lados = [cara([4.953, co.b[1]], [4.953, zc], 1, 0), chimenea];
+  const base = mat('#dfe4e2'); canto.material = base; const pie = mat('#c6c9c4'); return { g, jardin: finca.suelo, entorno: finca.fuera, maqueta: finca.maqueta, arboles: finca.arboles, setos: finca.setos, curvas: finca.curvas, fondo: finca.fondo, tejado, lados, zocalo(entera, solo) { canto.visible = !solo; detras.visible = !solo; zo.material = detras.material = entera || solo ? fachada : pie; } };      // en el plano de la planta baja, una base discreta
 }
