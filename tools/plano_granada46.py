@@ -12,7 +12,7 @@ from pathlib import Path
 from shapely.geometry import LineString, Point, Polygon, box
 from shapely.ops import unary_union
 
-ALTO, FORJADO, M = 2.9, .3, .3          # techo, forjado y muro exterior
+ALTO, FORJADO, M = 2.5, .3, .3          # techo, forjado y muro exterior
 OX, OZ = 5.2, 5.0                       # el origen, en el centro del piso
 D = 2.05                                # dintel de las puertas de paso
 

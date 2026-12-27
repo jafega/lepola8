@@ -34,7 +34,7 @@ La misma aplicación con otro plano: un piso de una planta, en `/granada46/`, co
 - El servidor es el mismo programa, en otro proceso: `LEPOLA_BASE`, `LEPOLA_PORT`, `LEPOLA_PUBLICO`, `LEPOLA_DIR` y `LEPOLA_CLAVE`.
 - `npm run dev:granada46`: la abre en local.
 - El baño de la entrada no está como en el plano, sino como se quiere: puerta corredera desde el pasillo de entrada, la del salón cerrada y la ducha al fondo, bajo la ventana. La hoja (71 cm) cabe por 1 cm entre el hueco y el marco de la cocina: hay que medirlo.
-- Supuesto: techos a 2,90 m, puertas a 2,05 m, balcones a 2,15 m, alturas de las ventanas, y que las dos ventanas de la habitación principal son balcones (en el vídeo las tapan las cortinas). No están los falsos techos ni los cajones de persiana. La calle y el patio son inventados.
+- Supuesto: techos a 2,50 m (lo normal en Madrid), puertas a 2,05 m, balcones a 2,15 m, alturas de las ventanas, y que las dos ventanas de la habitación principal son balcones (en el vídeo las tapan las cortinas). No están los falsos techos ni los cajones de persiana. La calle y el patio son inventados.
 
 
 ## Lo que el plano de Lepola 8 no dice y se ha supuesto
