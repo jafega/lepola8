@@ -45,7 +45,7 @@ orbita.addEventListener('change', () => pinta());
 
 // ---------- estado ----------
 const vacio = () => ({ v: 1, paredes: {}, suelos: {}, techos: {}, comunes: {}, cerradas: [], items: [] });
-const inicial = () => ({ ...vacio(), ...CASA.acabados(), items: [...obra(), ...delPlano()] });
+const inicial = () => ({ ...vacio(), ...CASA.acabados(), items: [...obra(), ...delPlano()], ...(CASA.plano && { plano: CASA.plano }) });
 function enteraB(b) { b = { cosas: [], acabados: [], papeles: [], fav: [], colores: [], ...b }; b.cosas.forEach((c, i) => { c.id ||= c.archivo || 'cosa' + i; }); return b; }
 let estado = vacio(), biblioteca = enteraB(null), alm, ajustes = {}, lista = false;
 let vista = { hab: null, ver: 'b', corte: 3, nombres: true, andando: false, noche: false, focos: true };
@@ -62,6 +62,7 @@ const PARTIDAS = plano.habitaciones.flatMap((r) => r.panos.filter((p) => p.antes
 function alDia(e) {
   const w = e.paredes; for (const p of PARTIDAS) if (w[p.antes] && !w[p.id]) w[p.id] = structuredClone(w[p.antes]);
   for (const p of PARTIDAS) for (const k of [p.antes, ...p.absorbe || []]) delete w[k];
+  if (CASA.plano && e.plano !== CASA.plano) { CASA.alDia(e); e.plano = CASA.plano; }      // se guardó con un plano anterior
   for (const it of e.items) if (esTecho(it)) it.y = yTecho(it); return e;       // las lámparas siguen al techo si cambia de altura
 }
 function va(de, a) { if (!de.length) return; a.push(foto); foto = de.pop(); estado = JSON.parse(foto); if (resuelve()) foto = JSON.stringify(estado); if (sel?.que === 'mueble' && !item(sel.id)) sel = null; aplica(); botones(); guarda(); apuntaCopia(); }
@@ -508,7 +509,7 @@ $('#vaciar').onclick = () => {
   }
   dialogo('Vaciar la casa', 'Antes guardo una copia en Versiones, por si quieres volver.', [['Cancelar']], h('div', { className: 'opciones' },
     op('Quitar los muebles', 'Se quedan la cocina, los baños, los armarios y los colores.', () => { quita(); sel = null; aplica(); registra(); aviso('Muebles fuera. La copia está en Versiones.'); }),
-    op('Quitar los muebles y los colores', 'Paredes en blanco y suelos como al principio. Se quedan cocina, baños y armarios.', () => { quita(); carga({ ...vacio(), items: estado.items }, 'Casa vacía. La copia está en Versiones.'); }),
+    op('Quitar los muebles y los colores', 'Paredes en blanco y suelos como al principio. Se quedan cocina, baños y armarios.', () => { quita(); carga({ ...vacio(), items: estado.items, ...(estado.plano && { plano: estado.plano }) }, 'Casa vacía. La copia está en Versiones.'); }),
     op('Vaciarlo todo', `Solo paredes, puertas${CASA.escalera ? ', ventanas y escalera' : ' y ventanas'}.`, () => carga(vacio(), 'Casa vacía. La copia está en Versiones.'))));
 };
 async function copiaAntes() { if (estado.items.length || Object.keys(estado.paredes).length) await alm.guardaVersion({ nombre: 'Antes de vaciar', fecha: Date.now(), mini: captura(), estado }); }

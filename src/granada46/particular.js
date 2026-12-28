@@ -8,6 +8,12 @@ const AZULEJO = { t: 'azulejo', c: '#f3f4f3', p: { w: 60, h: 30, jm: 2, jc: '#d9
 
 export const CASA = {
   id: 'granada46', notas: 'granada46-foto', nombre: 'Granada 46', plantas: false,
+  // plano 2: sin el tabique en L de la boca del pasillo. Lo que estaba arrimado a él pasa a la pared de detrás, 61 cm más allá
+  plano: 2,
+  alDia: (e) => {
+    for (const k of ['salon-1', 'salon-2', 'pasillo-2', 'pasillo-3', 'pasillo-4', 'pasillo-5']) delete e.paredes[k];
+    for (const i of e.items) { const x = i.x + OX, atras = i.z + OZ - i.d / 2; if (i.planta === 'b' && i.rot === 0 && x > 4.1 && x < 4.95 && atras > 7 && atras < 7.12) i.z = +(i.z - .61).toFixed(3); }
+  },
   medio: { b: [-1.8, 3.2], p: [0, 0] },
   entrada: { b: [4.7, 4.45, Math.PI / 2], p: [0, 0, 0] },      // en la puerta de la calle, mirando al salón
   tamano: { b: [12.6, 12.8], todo: [12.6, 12.8] }, tumbada: false, desde: [0, .96, .27],
@@ -49,7 +55,7 @@ export function delPlano() {
   p('mueblTV', 2.1, 9.27, 180, [1.8, .4, .45], { c1: '#f3f2ee', c2: '#d9cdbb' }); p('tele', 2.1, 9.3, 180, [1.25, .06, .72], { y: .5 }); p('estanteria', 2.0, 9.34, 180, [1.3, .26, .5], { ...R, c2: '#7a5c8f', y: 1.6 });
   p('estanteria', 3.72, 9.76, 180, [.8, .3, 2.05], R); p('cortina', .08, 9, 90, [1.25, .12, 2.4], { c1: '#ddd6ca' }); p('mesaR', 4.72, 8.35, 0, [1.35, 1.05, .75], { c1: '#f6f6f4', c2: '#f0f0ee' });
   for (const [x, z, r] of [[4.4, 7.78, 0], [5.05, 7.78, 0], [4.4, 8.92, 180], [5.05, 8.92, 180]]) p('silla', x, z, r, null, { c1: '#f3f3f1', c2: '#f3f3f1' });
-  p('colgante', 4.72, 8.35, 0, [.5, .5, .85], { c1: '#a9a6a2', c2: '#8b8e90' }); p('estanteria', 4.52, 7.25, 0, [.78, .36, 2.05], R); p('nevera', 5.25, 6.7, 0, [.45, .46, .85], { c1: ACERO });
+  p('colgante', 4.72, 8.35, 0, [.5, .5, .85], { c1: '#a9a6a2', c2: '#8b8e90' }); p('estanteria', 4.52, 6.64, 0, [.78, .36, 2.05], R); p('nevera', 5.25, 6.7, 0, [.45, .46, .85], { c1: ACERO });
   p('radiador', 5.92, 7.35, 270, [.9, .09, .6]); p('espejo', 5.95, 8.35, 270, [.75, .04, .75], { y: 1.35, c2: '#1f2123' });
   // habitación 1, la del balcón
   p('cama', 1.4, 1.02, 0, [1.4, 1.98, .95], { c1: '#efe9df', c2: '#e5e1da' }); p('mesilla', 2.3, .22, 0, [.38, .38, .55], BLANCOM); p('comoda', .75, 2.43, 180, [.8, .35, 1.05], BLANCOM); p('cortina', .08, 1.8, 90, [1.4, .12, 2.4], { c1: '#ddd3c4' });

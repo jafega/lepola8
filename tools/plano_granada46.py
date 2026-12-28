@@ -4,7 +4,7 @@ Uso: pip install shapely && python3 tools/plano_granada46.py
 
 Las medidas en planta son las del plano. NO están en él y salen a ojo del vídeo: la altura del techo, la de los alféizares y
 dinteles y el grueso de los muros de fachada. La puerta del baño 1 está donde se quiere poner (corredera, desde la entrada),
-no donde la dibuja el plano (desde el salón).
+no donde la dibuja el plano (desde el salón). El plano dibuja además un tabique en L en la boca del pasillo que no existe: no está.
 """
 import json
 from pathlib import Path
@@ -21,12 +21,14 @@ HABS = [
     ("suite", "Habitación principal", [(0, 2.72), (3.22, 2.72), (3.22, 3.9), (2.6, 3.9), (2.6, 4), (3.22, 4), (3.22, 5.6), (.65, 5.6), (.65, 5.7), (.93, 5.7), (.93, 6.91), (0, 6.91)]),
     ("bano2", "Baño principal", [(1.03, 5.7), (3.22, 5.7), (3.22, 6.25), (3.03, 6.25), (3.03, 6.41), (3.22, 6.41), (3.22, 6.91), (1.03, 6.91)]),
     ("hab3", "Habitación 3", [(4.23, 3.02), (5.69, 3.02), (5.69, 3.46), (5.97, 3.46), (5.97, 6.35), (4.23, 6.35)]),
-    ("pasillo", "Pasillo", [(3.32, 2.72), (4.13, 2.72), (4.13, 6.45), (4.83, 6.45), (4.83, 6.96), (4.13, 6.96), (4.13, 7.06), (3.32, 7.06)]),
-    ("salon", "Salón comedor", [(0, 7.06), (4.93, 7.06), (4.93, 6.45), (5.97, 6.45), (5.97, 9.92), (3.23, 9.92), (3.23, 9.48), (0, 9.48)]),
+    ("pasillo", "Pasillo", [(3.32, 2.72), (4.13, 2.72), (4.13, 7.06), (3.32, 7.06)]),
+    ("salon", "Salón comedor", [(0, 7.06), (4.13, 7.06), (4.13, 6.45), (5.97, 6.45), (5.97, 9.92), (3.23, 9.92), (3.23, 9.48), (0, 9.48)]),
     ("entrada", "Entrada", [(5.97, 9.02), (10.66, 9.02), (10.66, 9.92), (9.56, 9.92), (9.56, 9.82), (9.4, 9.82), (9.4, 9.92), (6.43, 9.92), (6.43, 9.82), (6.27, 9.82), (6.27, 9.92), (5.97, 9.92)]),
     ("bano1", "Baño de la entrada", [(6.07, 6.51), (6.53, 6.51), (6.53, 6.66), (6.68, 6.66), (6.68, 6.51), (7.37, 6.51), (7.37, 8.92), (6.07, 8.92)]),
     ("cocina", "Cocina", [(7.52, 6.5), (10.66, 6.5), (10.66, 8.92), (7.52, 8.92)]),
 ]
+# al quitar la L, las paredes que quedan conservan su nombre: así no se pierde lo que ya tuvieran pintado
+NOMBRES = {"pasillo": [0, 1, 6], "salon": [0, 3, 4, 5, 6, 7, 8]}
 # las paredes de dentro de cada ducha se pintan aparte
 DUCHAS = {"bano1": box(6, 6.4, 7.4, 7.31), "bano2": box(2.37, 5.6, 3.3, 7)}
 CASCO = [(-M, -M), (3.13 + M, -M), (3.13 + M, 1.59 - M), (4.13 + M, 1.59 - M), (4.13 + M, 3.02 - M), (5.97 + M, 3.02 - M), (5.97 + M, 6.2), (10.76, 6.2), (10.76, 9.92 + M),
@@ -99,6 +101,9 @@ for g in polis(muros):
 for hid, nombre, c in HABS:
     p = Polygon(c); assert p.is_valid, hid
     ps, libres = panos(p, hid, True, DUCHAS.get(hid))
+    if hid in NOMBRES:
+        assert len(ps) == len(NOMBRES[hid]), hid
+        for q, n in zip(ps, NOMBRES[hid]): q["id"] = f"{hid}-{n}"
     casa["habitaciones"].append({"id": hid, "nombre": nombre, "planta": "b", "contorno": [m(*q) for q in c], "area": round(p.area, 2), "panos": ps, "libres": libres})
     print(f"{nombre:22} {p.area:6.2f} m2  paños {len(ps):2}  abiertos {len(libres)}")
 print("útiles:", round(sum(h["area"] for h in casa["habitaciones"]), 1), "m2")

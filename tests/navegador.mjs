@@ -1,7 +1,7 @@
 // Usa la web como la usaría una persona, en Chromium. CAPTURAS=carpeta guarda imágenes.
 import { createRequire } from 'node:module';
 import { spawn } from 'node:child_process';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { cpus, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
@@ -300,6 +300,12 @@ const GRANADA = async ({ dir, url, abre, foto, guardado, doc }) => {      // la 
   await p.keyboard.press('Escape'); await p.selectOption('#habitacion', ''); await p.click('#pasear'); await p.waitForTimeout(400); await p.keyboard.down('w'); await p.waitForTimeout(2500); await p.keyboard.up('w'); await foto(p, 'granada-paseo'); await p.click('#deNoche'); await foto(p, 'granada-noche'); await p.click('#deNoche'); await p.click('#pasear'); paso('granada46: pasear, de día y de noche');
   await p.click('#vaciar'); await p.click('dialog button:has-text("Quitar los muebles y los colores")'); await guardado(p); e = await doc(); assert.ok(e.items.length && e.items.every((i) => i.obra)); assert.deepEqual(e.paredes, {});
   await p.click('#versiones'); await p.click('dialog .linea:has-text("Como está ahora") button'); await guardado(p); e = await doc(); assert.ok(e.items.some((i) => i.tipo === 'chaiseI')); paso('granada46: vaciar y volver a como está ahora');
+  // lo guardado cuando el plano tenía la L del pasillo: lo arrimado a ella pasa a la pared de detrás, una sola vez
+  const mira = async (q) => { const d = await doc(), i = d.items.find((x) => x.tipo === 'estanteria' && Math.abs(x.x + .68) < .01); return [d.plano, i.z, d.paredes['salon-3']?.c, d.paredes['salon-1']]; }; e = await doc(); await p.close();
+  const viejo = structuredClone(e); delete viejo.plano; viejo.items.find((x) => x.tipo === 'estanteria' && Math.abs(x.x + .68) < .01).z = 2.25; viejo.paredes['salon-1'] = viejo.paredes['salon-3'] = { t: 'liso', c: '#a9b7a0' };
+  const f = join(dir, 'docs/actual.json'), j = JSON.parse(await readFile(f, 'utf8')); (j.datos ?? j).estado = viejo; await writeFile(f, JSON.stringify(j));
+  const q = await abre(); await toque(q, guardado); assert.deepEqual(await mira(q), [2, 1.64, '#a9b7a0', undefined]); await foto(q, 'granada-sin-l'); await q.close();
+  const r = await abre(); await toque(r, guardado); assert.deepEqual(await mira(r), [2, 1.64, '#a9b7a0', undefined]); paso('granada46: lo guardado se adapta al quitar el tabique en L');
 };
 const sofa = async () => { const p = await nav.newPage(), b = await p.evaluate(() => { const c = document.createElement('canvas'); c.width = 300; c.height = 300; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, 300, 300); x.fillStyle = '#7a5c8f'; x.fillRect(60, 40, 180, 200); return c.toDataURL().split(',')[1]; }); await p.close(); return b; };
 
